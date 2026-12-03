@@ -3,9 +3,11 @@
 package webapp
 
 import (
+	"bytes"
 	"fmt"
 	"log/slog"
 	"net/http"
+	"sync"
 
 	"github.com/labstack/echo/v4"
 
@@ -149,7 +151,7 @@ func (wx *WebAppX) render(c echo.Context, state pageState) error {
 	resp.Header().Add(echo.HeaderVary, headerHXRequest)
 
 	if c.Request().Header.Get(headerHXRequest) != "true" {
-		return c.Render(http.StatusOK, "index", state)
+		return renderTemplate(c, "index", state)
 	}
 	switch {
 	case state.Waiting:
@@ -158,10 +160,27 @@ func (wx *WebAppX) render(c echo.Context, state pageState) error {
 	case state.Starting:
 		// Not the auto-loading shell: if this browser never returns the cookie, that
 		// would refetch forever.
-		return c.Render(http.StatusOK, "cookie-missing", state)
+		return renderTemplate(c, "cookie-missing", state)
 	default:
-		return c.Render(http.StatusOK, "game", state)
+		return renderTemplate(c, "game", state)
 	}
+}
+
+// pageBuffers recycles the buffers pages are rendered into. A page is about 10 KB,
+// which a fresh buffer only reaches after several regrowths, on every request.
+var pageBuffers = sync.Pool{New: func() any { return new(bytes.Buffer) }}
+
+// renderTemplate renders the template name with state into a pooled buffer and sends
+// it as a 200 HTML response: what c.Render does, without a new buffer per request.
+func renderTemplate(c echo.Context, name string, state pageState) error {
+	buf := pageBuffers.Get().(*bytes.Buffer) // New is the only source of pool values
+	defer pageBuffers.Put(buf)
+
+	buf.Reset()
+	if err := c.Echo().Renderer.Render(buf, name, state, c); err != nil {
+		return err
+	}
+	return c.HTMLBlob(http.StatusOK, buf.Bytes())
 }
 
 // InitHTMX serves the page for the client's session as it stands.
