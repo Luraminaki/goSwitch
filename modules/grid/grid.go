@@ -4,14 +4,11 @@
 package grid
 
 import (
-	cryptorand "crypto/rand"
-	"encoding/binary"
 	"fmt"
 	"log/slog"
-	"math/rand"
+	"math/rand/v2"
 	"sort"
 	"strings"
-	"time"
 
 	utils "goSwitch/modules/utils"
 )
@@ -22,7 +19,6 @@ type Grid struct {
 	grid         []int
 	solution     []int
 	moveHistory  []int
-	rand         *rand.Rand
 }
 
 // maxInitAttempts bounds the "regenerate until not already won" retry loop in
@@ -31,18 +27,14 @@ type Grid struct {
 // one a caller failed to reject.
 const maxInitAttempts = 1000
 
-// randSeed returns a seed sourced from crypto/rand rather than time.Now().UnixNano(),
-// so two Grids created in the same process at nearly the same instant (e.g. two
-// sessions Reset concurrently) can't end up with identical "random" boards/solutions --
-// a real risk with a coarse, clock-based seed under concurrent creation. Falls back to
-// the clock only if crypto/rand is ever unavailable, since this is puzzle shuffling, not
-// a security-sensitive use of randomness.
-func randSeed() int64 {
-	var buf [8]byte
-	if _, err := cryptorand.Read(buf[:]); err != nil {
-		return time.Now().UnixNano()
-	}
-	return int64(binary.LittleEndian.Uint64(buf[:])) //nolint:gosec // puzzle shuffling, not security-sensitive
+// runtimeSource is a rand.Source over math/rand/v2's process-wide generator, which is
+// seeded randomly at startup and safe for concurrent use: no per-grid seeding needed,
+// and concurrently created grids can't share a sequence.
+type runtimeSource struct{}
+
+// Uint64 returns a value from the process-wide generator.
+func (runtimeSource) Uint64() uint64 {
+	return rand.Uint64() //nolint:gosec // puzzle shuffling, not security-sensitive
 }
 
 // NewGrid builds a dim x dim board using neighborhood as the active toggle patterns,
@@ -52,16 +44,20 @@ func randSeed() int64 {
 // unsolved board exists for them, so NewGrid gives up after maxInitAttempts and
 // returns an already-won one.
 func NewGrid(dim int, neighborhood []int) *Grid {
+	return newGrid(dim, neighborhood, rand.New(runtimeSource{})) //nolint:gosec // puzzle shuffling, not security-sensitive
+}
+
+// newGrid is NewGrid drawing from rng, so tests can deal reproducible boards.
+func newGrid(dim int, neighborhood []int, rng *rand.Rand) *Grid {
 	g := &Grid{
 		Dim:          dim,
 		neighborhood: neighborhood,
 		grid:         make([]int, dim*dim),
-		rand:         rand.New(rand.NewSource(randSeed())), //nolint:gosec // puzzle shuffling, not security-sensitive; the seed itself comes from crypto/rand
 	}
 
-	g.initGame()
+	g.initGame(rng)
 	for attempts := 0; g.CheckWin() && attempts < maxInitAttempts; attempts++ {
-		g.initGame()
+		g.initGame(rng)
 	}
 
 	return g
@@ -83,22 +79,24 @@ func Degenerate(dim int, neighborhood []int) bool {
 	return true
 }
 
-func (g *Grid) initGame() {
+// initGame deals a board: every square starts in the same random state, then a random
+// subset of squares (the solution) is switched.
+func (g *Grid) initGame(rng *rand.Rand) {
 	gridSize := g.Dim * g.Dim
 	hits := make([]int, gridSize)
 
-	start := g.rand.Intn(2)
+	start := rng.IntN(2)
 
 	for pos := range gridSize {
 		g.grid[pos] = start
 		hits[pos] = pos
 	}
 
-	g.rand.Shuffle(gridSize, func(i, j int) {
+	rng.Shuffle(gridSize, func(i, j int) {
 		hits[i], hits[j] = hits[j], hits[i]
 	})
 
-	randIndex := g.rand.Intn(gridSize)
+	randIndex := rng.IntN(gridSize)
 	g.solution = hits[:randIndex]
 	sort.Ints(g.solution)
 
@@ -126,19 +124,18 @@ var (
 	diagonalOffsets   = [][2]int{{1, 1}, {-1, -1}, {1, -1}, {-1, 1}}
 )
 
-// neighborsAt returns the in-bounds cells at (x,y)+offset for each offset, discarding
-// any that fall off the board.
-func (g *Grid) neighborsAt(x, y int, offsets [][2]int) [][2]int {
-	coordsToSwitch := [][2]int{}
+// flipOffsets flips every in-bounds cell at (x,y)+offset, in place.
+func (g *Grid) flipOffsets(x, y int, offsets [][2]int) {
 	for _, off := range offsets {
 		nx, ny := x+off[0], y+off[1]
 		if g.checkOOB(nx, ny) {
-			coordsToSwitch = append(coordsToSwitch, [2]int{nx, ny})
+			g.grid[nx+g.Dim*ny] ^= 1
 		}
 	}
-	return coordsToSwitch
 }
 
+// Switch flips the square at pos and its neighbors per the active patterns; an
+// out-of-range pos is ignored. Flips happen in place, with no allocation.
 func (g *Grid) Switch(pos int) {
 	x, y := g.coordFlatToCart(pos)
 
@@ -146,19 +143,15 @@ func (g *Grid) Switch(pos int) {
 		return
 	}
 
-	var coordsToSwitch [][2]int
 	for _, val := range g.neighborhood {
 		switch val {
 		case 0:
-			coordsToSwitch = append(coordsToSwitch, [2]int{x, y})
+			g.grid[x+g.Dim*y] ^= 1
 		case 4:
-			coordsToSwitch = append(coordsToSwitch, g.neighborsAt(x, y, orthogonalOffsets)...)
+			g.flipOffsets(x, y, orthogonalOffsets)
 		case 8:
-			coordsToSwitch = append(coordsToSwitch, g.neighborsAt(x, y, diagonalOffsets)...)
+			g.flipOffsets(x, y, diagonalOffsets)
 		}
-	}
-	for _, coord := range coordsToSwitch {
-		g.grid[coord[0]+g.Dim*coord[1]] = 1 - g.grid[coord[0]+g.Dim*coord[1]]
 	}
 }
 

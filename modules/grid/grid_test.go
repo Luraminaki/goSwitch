@@ -1,6 +1,8 @@
 package grid
 
 import (
+	"fmt"
+	"math/rand/v2"
 	"slices"
 	"testing"
 	"time"
@@ -10,6 +12,17 @@ import (
 // solvability test: enough to hit the retry loop and varied solution lengths.
 const boardsPerCombination = 20
 
+// Fixed PCG seeds: any values work, fixed ones make every dealt board reproducible.
+const (
+	testSeedHi = 2026
+	testSeedLo = 12
+)
+
+// newTestRand returns a generator with the fixed test seeds.
+func newTestRand() *rand.Rand {
+	return rand.New(rand.NewPCG(testSeedHi, testSeedLo)) //nolint:gosec // reproducible test boards need a seeded, non-crypto generator
+}
+
 // allNeighborhoods lists every non-empty combination of the supported patterns.
 var allNeighborhoods = [][]int{{0}, {4}, {8}, {0, 4}, {0, 8}, {4, 8}, {0, 4, 8}}
 
@@ -18,13 +31,14 @@ var allNeighborhoods = [][]int{{0}, {4}, {8}, {0, 4}, {0, 8}, {4, 8}, {0, 4, 8}}
 // GetPossibleSolution. The old degenerate fallback flipped one raw cell and returned an
 // empty solution for a board no move sequence could solve.
 func TestNewGridBoardsAreSolvable(t *testing.T) {
+	rng := newTestRand()
 	for dim := 2; dim <= 5; dim++ {
 		for _, neighborhood := range allNeighborhoods {
 			if Degenerate(dim, neighborhood) {
 				continue
 			}
 			for range boardsPerCombination {
-				assertSolvableBoard(t, NewGrid(dim, neighborhood), dim, neighborhood)
+				assertSolvableBoard(t, newGrid(dim, neighborhood, rng), dim, neighborhood)
 			}
 		}
 	}
@@ -55,6 +69,17 @@ func assertSolvableBoard(t *testing.T, g *Grid, dim int, neighborhood []int) {
 	if !g.CheckWin() {
 		t.Fatalf("dim=%d neighborhood=%v: solution %v does not solve the board, left: %v",
 			dim, neighborhood, solution, g.GetGrid())
+	}
+}
+
+// TestNewGridIsReproducibleFromItsSource checks dealing depends only on the random
+// source, which is what lets the tests above be deterministic.
+func TestNewGridIsReproducibleFromItsSource(t *testing.T) {
+	first := newGrid(4, []int{0, 4}, newTestRand())
+	second := newGrid(4, []int{0, 4}, newTestRand())
+
+	if !slices.Equal(first.grid, second.grid) || !slices.Equal(first.solution, second.solution) {
+		t.Fatalf("same seed dealt different boards: %v / %v vs %v / %v", first.grid, first.solution, second.grid, second.solution)
 	}
 }
 
@@ -301,7 +326,7 @@ func TestNewGridDimEdgeCases(t *testing.T) {
 	t.Run("dim=0 panics", func(t *testing.T) {
 		defer func() {
 			if recover() == nil {
-				t.Fatal("NewGrid(0, ...) did not panic (rand.Intn(0) is documented to)")
+				t.Fatal("NewGrid(0, ...) did not panic (rand.IntN(0) is documented to)")
 			}
 		}()
 		NewGrid(0, []int{0})
@@ -343,5 +368,31 @@ func assertGrid(t *testing.T, g *Grid, want []int) {
 		if g.grid[i] != want[i] {
 			t.Fatalf("grid = %v, want %v", g.grid, want)
 		}
+	}
+}
+
+func BenchmarkNewGrid(b *testing.B) {
+	for _, bc := range []struct {
+		dim          int
+		neighborhood []int
+	}{
+		{3, []int{0, 4}},
+		{5, []int{0, 4}},
+		{5, []int{0, 4, 8}},
+	} {
+		b.Run(fmt.Sprintf("dim%d_%v", bc.dim, bc.neighborhood), func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				NewGrid(bc.dim, bc.neighborhood)
+			}
+		})
+	}
+}
+
+func BenchmarkSwitch(b *testing.B) {
+	g := &Grid{Dim: 5, neighborhood: []int{0, 4, 8}, grid: make([]int, 25)}
+	b.ReportAllocs()
+	for b.Loop() {
+		g.Switch(12) // the center: every pattern flips its full neighborhood
 	}
 }
