@@ -35,6 +35,19 @@ const (
 	idleTimeout       = 2 * time.Minute
 )
 
+// contentSecurityPolicy allows only same-origin resources and no framing. It holds no
+// 'unsafe-inline' because the page carries no inline script or style: htmx's injected
+// indicator styles are turned off in webui/index.html's htmx-config meta tag.
+const contentSecurityPolicy = "default-src 'self'; base-uri 'none'; object-src 'none'; form-action 'self'; frame-ancestors 'none'"
+
+// securityHeaders are sent on every response.
+var securityHeaders = middleware.SecureConfig{
+	ContentTypeNosniff:    "nosniff",
+	XFrameOptions:         "DENY",
+	ContentSecurityPolicy: contentSecurityPolicy,
+	ReferrerPolicy:        "same-origin",
+}
+
 // sseKeepAlive is an SSE comment line: clients ignore it, but it keeps idle-connection
 // timeouts in proxies from closing a waiting stream.
 const sseKeepAlive = ": ping\n\n"
@@ -162,6 +175,10 @@ func NewWebApp(configPath string) *WebAppX {
 		server.IPExtractor = echo.ExtractIPDirect()
 	}
 	server.Use(middleware.Recover())
+	server.Use(middleware.SecureWithConfig(securityHeaders))
+	// Refuses state-changing requests a browser marks as cross-site (Sec-Fetch-Site or
+	// a foreign Origin): every game action is a POST, so this is the CSRF guard.
+	server.Use(echo.WrapMiddleware(http.NewCrossOriginProtection().Handler))
 	// The only form fields this app ever reads (dim, neighborhood, cheat, row, col) are
 	// a handful of short values -- 1M is generous headroom over that, while still
 	// bounding how much body an attacker can make the server read/parse per request.

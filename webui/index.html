@@ -14,6 +14,9 @@
     <meta property="og:type" content="website">
     <meta property="og:description" content="Switch puzzle game web app written in JS / HTMX and GO.">
 
+    <!-- No injected indicator styles (the CSP allows no inline style) and no eval. -->
+    <meta name="htmx-config" content='{"includeIndicatorStyles": false, "allowEval": false}'>
+
     <link rel="icon" href="./favicon.ico">
 
     <link rel="stylesheet" href="./assets/style.css">
