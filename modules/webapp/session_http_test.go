@@ -3,6 +3,7 @@ package webapp
 import (
 	"net/http"
 	"testing"
+	"time"
 )
 
 // sessionCookieOf returns the session cookie a response set, failing the test if none.
@@ -89,4 +90,34 @@ func TestSessionExpiryNotice(t *testing.T) {
 
 	app.clock.Advance(pastIdle) // B goes idle too, so A can come back
 	mustContain(t, "returning client A", app.joinGame(t, clientA).body, expiredMarker)
+}
+
+func TestCookieMaxAge(t *testing.T) {
+	for _, tc := range []struct {
+		remaining time.Duration
+		want      int
+	}{
+		{0, 1},
+		{500 * time.Millisecond, 1},
+		{1200 * time.Millisecond, 2},
+		{testTTLSeconds * time.Second, 1800},
+	} {
+		if got := cookieMaxAge(tc.remaining); got != tc.want {
+			t.Errorf("cookieMaxAge(%v) = %d, want %d", tc.remaining, got, tc.want)
+		}
+	}
+}
+
+// TestCookieMaxAgeNeverZero is a regression test: with under a second of TTL left the
+// cookie used to get MaxAge 0, which drops Max-Age and makes a browser-session cookie.
+func TestCookieMaxAgeNeverZero(t *testing.T) {
+	app := newTestApp(t, nil)
+	client := newClient(t)
+	app.joinGame(t, client)
+
+	app.clock.Advance(testTTLSeconds*time.Second - 500*time.Millisecond)
+
+	if got := sessionCookieOf(t, app.joinGame(t, client)).MaxAge; got != 1 {
+		t.Fatalf("session cookie MaxAge with 0.5 s of TTL left = %d, want 1", got)
+	}
 }

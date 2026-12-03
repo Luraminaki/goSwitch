@@ -91,32 +91,29 @@ func NewManager(config *utils.Config, now func() time.Time) *Manager {
 }
 
 // Claim returns the existing session for id, bumping its LastUpdatedAt (expired=false:
-// an active touch is never an expiry). If no session exists for id, it tries to create
-// one, opportunistically evicting TTL-expired then idle-timed-out sessions if the
-// manager is at capacity. Returns ok=false only when still at capacity after eviction
-// attempts -- the caller must have the client wait. expired reports whether id
-// previously had a real session that was since evicted (as opposed to id being brand
-// new, or having only ever failed to get a session while waiting for a slot) -- the
-// caller can use this to tell a genuinely re-expired client from a first-timer.
+// an active touch is never an expiry). An existing session past its TTL counts as gone:
+// it is evicted and replaced like any other expired one. If no session exists for id,
+// Claim tries to create one, opportunistically evicting TTL-expired then idle-timed-out
+// sessions if the manager is at capacity. Returns ok=false only when still at capacity
+// after eviction attempts -- the caller must have the client wait. expired reports
+// whether id previously had a real session that was since evicted (as opposed to id
+// being brand new, or having only ever failed to get a session while waiting for a
+// slot) -- the caller can use this to tell a genuinely re-expired client from a
+// first-timer.
 func (m *Manager) Claim(id string) (sess *Session, ok bool, expired bool) {
 	m.mu.Lock()
+	now := m.now()
 
-	if s, found := m.sessions[id]; found {
-		s.LastUpdatedAt = m.now()
+	// A session still locked by an in-flight request can't be evicted; it is served
+	// as-is and replaced on a later request.
+	if s, found := m.sessions[id]; found && (!m.pastTTL(s, now) || !m.evictLocked(id, s, now)) {
+		s.LastUpdatedAt = now
 		m.mu.Unlock()
 		return s, true, false
 	}
 
-	now := m.now()
 	m.pruneExpiredIDsLocked(now)
-
-	if len(m.sessions) >= m.maxSessions {
-		m.evictExpiredLocked(now)
-	}
-	if len(m.sessions) >= m.maxSessions {
-		m.evictIdleLocked(now)
-	}
-	if len(m.sessions) >= m.maxSessions {
+	if !m.makeRoomLocked(now) {
 		m.mu.Unlock()
 		return nil, false, false
 	}
@@ -182,10 +179,29 @@ func (m *Manager) reserveSessionLocked(id string, now time.Time) (s *Session, ne
 	return s, append([]int(nil), m.defaultNeighborhood...)
 }
 
+// makeRoomLocked reports whether a new session fits, evicting TTL-expired and then
+// idle sessions only when the manager is at capacity.
+func (m *Manager) makeRoomLocked(now time.Time) bool {
+	if len(m.sessions) < m.maxSessions {
+		return true
+	}
+	m.evictExpiredLocked(now)
+	if len(m.sessions) < m.maxSessions {
+		return true
+	}
+	m.evictIdleLocked(now)
+	return len(m.sessions) < m.maxSessions
+}
+
+// pastTTL reports whether s has outlived the absolute session lifetime at now.
+func (m *Manager) pastTTL(s *Session, now time.Time) bool {
+	return now.Sub(s.CreatedAt) >= m.ttl
+}
+
 func (m *Manager) evictExpiredLocked(now time.Time) {
 	for id, s := range m.sessions {
-		if now.Sub(s.CreatedAt) >= m.ttl {
-			m.evictLocked(id, s)
+		if m.pastTTL(s, now) {
+			m.evictLocked(id, s, now)
 		}
 	}
 }
@@ -193,7 +209,7 @@ func (m *Manager) evictExpiredLocked(now time.Time) {
 func (m *Manager) evictIdleLocked(now time.Time) {
 	for id, s := range m.sessions {
 		if now.Sub(s.LastUpdatedAt) >= m.idleTimeout {
-			m.evictLocked(id, s)
+			m.evictLocked(id, s, now)
 		}
 	}
 }
@@ -202,14 +218,15 @@ func (m *Manager) evictIdleLocked(now time.Time) {
 // session held by an in-flight request (sess.Lock() already taken by a handler, or by
 // reserveSessionLocked while a new Grid is still being built) fails TryLock and is left
 // in place for this pass, instead of being deleted -- and its in-progress work silently
-// discarded -- out from under whoever holds it.
-func (m *Manager) evictLocked(id string, sess *Session) {
+// discarded -- out from under whoever holds it. It reports whether id was evicted.
+func (m *Manager) evictLocked(id string, sess *Session, now time.Time) bool {
 	if !sess.TryLock() {
-		return
+		return false
 	}
 	delete(m.sessions, id)
-	m.expiredIDs[id] = m.now()
+	m.expiredIDs[id] = now
 	sess.Unlock()
+	return true
 }
 
 // pruneExpiredIDsLocked drops expiredIDs entries old enough that "recently expired" no

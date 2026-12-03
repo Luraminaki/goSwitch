@@ -302,3 +302,68 @@ func TestClaimConcurrentNeverExceedsCapacity(t *testing.T) {
 		t.Fatalf("Count() = %d, want <= %d (MaxSessions) after concurrent Claim() calls", got, maxSessions)
 	}
 }
+
+// TestClaimReplacesSessionPastTTL is a regression test: a session still in the map
+// but past its TTL used to be served as if alive, with a cookie MaxAge of 0. Claim
+// must treat it as expired and hand back a fresh one.
+func TestClaimReplacesSessionPastTTL(t *testing.T) {
+	m, clock := newTestManager(10)
+
+	old, _, _ := m.Claim("a")
+	clock.Advance(pastTTL)
+
+	fresh, ok, expired := m.Claim("a")
+	if !ok || !expired {
+		t.Fatalf("Claim(a) past its TTL = ok=%v expired=%v, want ok=true expired=true", ok, expired)
+	}
+	if fresh == old {
+		t.Fatal("Claim(a) past its TTL handed back the expired session")
+	}
+	if got := m.SessionMaxAge(fresh); got != testTTLSeconds*time.Second {
+		t.Fatalf("SessionMaxAge(fresh) = %v, want the full TTL %v", got, testTTLSeconds*time.Second)
+	}
+}
+
+// TestClaimServesLockedSessionPastTTL checks a past-TTL session held by an in-flight
+// request is served as-is rather than evicted from under it.
+func TestClaimServesLockedSessionPastTTL(t *testing.T) {
+	m, clock := newTestManager(10)
+
+	sess, _, _ := m.Claim("a")
+	clock.Advance(pastTTL)
+
+	sess.Lock()
+	again, ok, expired := m.Claim("a")
+	sess.Unlock()
+
+	if again != sess || !ok || expired {
+		t.Fatalf("Claim(a) while locked = (same=%v, ok=%v, expired=%v), want the same session, ok, not expired", again == sess, ok, expired)
+	}
+}
+
+func TestSessionMaxAgeFloorsAtZero(t *testing.T) {
+	m, clock := newTestManager(10)
+
+	sess, _, _ := m.Claim("a")
+	clock.Advance(pastTTL)
+
+	if got := m.SessionMaxAge(sess); got != 0 {
+		t.Fatalf("SessionMaxAge() past the TTL = %v, want 0", got)
+	}
+}
+
+// TestPruneExpiredIDs checks an evicted id is forgotten once it is older than twice
+// the TTL, so a client returning that late is not told its session expired.
+func TestPruneExpiredIDs(t *testing.T) {
+	m, clock := newTestManager(1)
+
+	m.Claim("a")
+	clock.Advance(pastTTL)
+	m.Claim("b") // evicts "a" and remembers it
+
+	clock.Advance(2 * testTTLSeconds * time.Second) // "a"'s eviction is now stale; "b" is past its TTL
+
+	if _, ok, expired := m.Claim("a"); !ok || expired {
+		t.Fatalf("Claim(a) long after its eviction = ok=%v expired=%v, want ok=true expired=false", ok, expired)
+	}
+}

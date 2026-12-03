@@ -9,6 +9,7 @@ import (
 	"io"
 	"log"
 	"log/slog"
+	"math"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -226,7 +227,7 @@ func (wx *WebAppX) resolveSession(c echo.Context) (sess *session.Session, ok boo
 	// there's no session yet (the waiting-room case), matching the config's own default.
 	maxAge := wx.Config.SessionTTLSeconds
 	if ok {
-		maxAge = int(wx.Sessions.SessionMaxAge(sess).Seconds())
+		maxAge = cookieMaxAge(wx.Sessions.SessionMaxAge(sess))
 	}
 
 	cookie := &http.Cookie{
@@ -252,6 +253,13 @@ func (wx *WebAppX) resolveSession(c echo.Context) (sess *session.Session, ok boo
 	c.SetCookie(cookie)
 
 	return sess, ok, expired, nil
+}
+
+// cookieMaxAge converts a session's remaining lifetime into a cookie MaxAge, rounded up
+// and never below 1: a MaxAge of 0 would drop the Max-Age attribute altogether and turn
+// the cookie into a browser-session cookie that outlives the server-side session.
+func cookieMaxAge(remaining time.Duration) int {
+	return max(1, int(math.Ceil(remaining.Seconds())))
 }
 
 // baseState holds the fields every rendered page needs regardless of whether a client
