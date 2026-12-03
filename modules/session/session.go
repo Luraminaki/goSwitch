@@ -67,10 +67,17 @@ type Manager struct {
 	defaultCheat          bool
 	defaultToggleSequence []bool
 	defaultNeighborhood   []int
+
+	// now is the manager's clock: time.Now in production, a controllable fake in tests
+	// so TTL and idle-timeout behaviour can be exercised without sleeping.
+	now func() time.Time
 }
 
-func NewManager(config *utils.Config) *Manager {
+// NewManager builds a Manager from config's session limits and game defaults, reading
+// the current time from now (pass time.Now outside tests).
+func NewManager(config *utils.Config, now func() time.Time) *Manager {
 	return &Manager{
+		now:                   now,
 		sessions:              make(map[string]*Session),
 		expiredIDs:            make(map[string]time.Time),
 		maxSessions:           config.MaxSessions,
@@ -95,12 +102,12 @@ func (m *Manager) Claim(id string) (sess *Session, ok bool, expired bool) {
 	m.mu.Lock()
 
 	if s, found := m.sessions[id]; found {
-		s.LastUpdatedAt = time.Now()
+		s.LastUpdatedAt = m.now()
 		m.mu.Unlock()
 		return s, true, false
 	}
 
-	now := time.Now()
+	now := m.now()
 	m.pruneExpiredIDsLocked(now)
 
 	if len(m.sessions) >= m.maxSessions {
@@ -146,7 +153,7 @@ func (m *Manager) Count() int {
 // of a fixed MaxAge that keeps rolling forward on every request regardless of how close
 // the session actually is to being evicted.
 func (m *Manager) SessionMaxAge(sess *Session) time.Duration {
-	remaining := m.ttl - time.Since(sess.CreatedAt)
+	remaining := m.ttl - m.now().Sub(sess.CreatedAt)
 	if remaining < 0 {
 		return 0
 	}
@@ -201,7 +208,7 @@ func (m *Manager) evictLocked(id string, sess *Session) {
 		return
 	}
 	delete(m.sessions, id)
-	m.expiredIDs[id] = time.Now()
+	m.expiredIDs[id] = m.now()
 	sess.Unlock()
 }
 

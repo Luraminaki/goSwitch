@@ -6,17 +6,31 @@ import (
 	"testing"
 	"time"
 
+	"goSwitch/modules/internal/fakeclock"
 	utils "goSwitch/modules/utils"
 )
 
 const (
-	testTTLSeconds  = 1800
+	// testTTLSeconds is the absolute session lifetime every test manager uses.
+	testTTLSeconds = 1800
+	// testIdleSeconds is the idle timeout every test manager uses (well under the TTL).
 	testIdleSeconds = 300
+	// testDim is the default board size new sessions get from testConfig.
+	testDim = 3
+
+	// pastTTL ages a session just beyond testTTLSeconds, so it counts as TTL-expired
+	// while an id evicted one pastTTL ago is still remembered (under 2x the TTL).
+	pastTTL = testTTLSeconds*time.Second + time.Minute
+	// pastIdle is past testIdleSeconds but under testTTLSeconds: idle-expired only.
+	pastIdle = 10 * time.Minute
 )
+
+// testEpoch is the fake clock's start; any fixed instant works, a fixed one keeps runs reproducible.
+var testEpoch = time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC)
 
 func testConfig(maxSessions int) *utils.Config {
 	return &utils.Config{
-		Dim:                       3,
+		Dim:                       testDim,
 		Cheat:                     false,
 		ToggleSequence:            []bool{true, false, true},
 		AvailableToggleSequence:   []int{0, 4, 8},
@@ -26,10 +40,18 @@ func testConfig(maxSessions int) *utils.Config {
 	}
 }
 
-func TestNewIDIsUniqueAndWellFormed(t *testing.T) {
-	seen := make(map[string]bool)
+// newTestManager returns a Manager capped at maxSessions, driven by a fake clock the
+// test advances explicitly.
+func newTestManager(maxSessions int) (*Manager, *fakeclock.Clock) {
+	clock := fakeclock.New(testEpoch)
+	return NewManager(testConfig(maxSessions), clock.Now), clock
+}
 
-	for i := 0; i < 100; i++ {
+func TestNewIDIsUniqueAndWellFormed(t *testing.T) {
+	const ids = 100 // enough draws to make an accidental duplicate visible
+	seen := make(map[string]bool, ids)
+
+	for range ids {
 		id, err := NewID()
 		if err != nil {
 			t.Fatalf("NewID() returned an error: %v", err)
@@ -49,7 +71,7 @@ func TestNewIDIsUniqueAndWellFormed(t *testing.T) {
 }
 
 func TestClaimCreatesThenTouchesSameSession(t *testing.T) {
-	m := NewManager(testConfig(10))
+	m, clock := newTestManager(10)
 
 	sess, ok, _ := m.Claim("client-a")
 	if !ok {
@@ -59,8 +81,7 @@ func TestClaimCreatesThenTouchesSameSession(t *testing.T) {
 		t.Errorf("new session Dim = %d, want 3 (from config default)", sess.Dim)
 	}
 
-	// Rewind LastUpdatedAt to prove the second Claim() actually touches it.
-	sess.LastUpdatedAt = time.Now().Add(-time.Hour)
+	clock.Advance(time.Minute)
 
 	again, ok, _ := m.Claim("client-a")
 	if !ok {
@@ -69,8 +90,8 @@ func TestClaimCreatesThenTouchesSameSession(t *testing.T) {
 	if again != sess {
 		t.Fatal("Claim() on an existing id returned a different *Session")
 	}
-	if time.Since(again.LastUpdatedAt) > time.Second {
-		t.Fatalf("Claim() did not bump LastUpdatedAt: %v", again.LastUpdatedAt)
+	if !again.LastUpdatedAt.Equal(clock.Now()) {
+		t.Fatalf("Claim() did not bump LastUpdatedAt: got %v, want %v", again.LastUpdatedAt, clock.Now())
 	}
 
 	if got := m.Count(); got != 1 {
@@ -79,7 +100,7 @@ func TestClaimCreatesThenTouchesSameSession(t *testing.T) {
 }
 
 func TestClaimNeverReportsExpiredForLiveSession(t *testing.T) {
-	m := NewManager(testConfig(10))
+	m, _ := newTestManager(10)
 
 	_, ok, expired := m.Claim("a")
 	if !ok || expired {
@@ -97,7 +118,7 @@ func TestClaimNeverReportsExpiredForLiveSession(t *testing.T) {
 // since-evicted session -- must not be told "your session expired" once it finally
 // gets one. Only a client whose own prior session was actually evicted should see that.
 func TestClaimDoesNotReportExpiredForWaitingClientThatGraduates(t *testing.T) {
-	m := NewManager(testConfig(1))
+	m, clock := newTestManager(1)
 
 	m.Claim("a") // takes the only slot
 
@@ -105,8 +126,7 @@ func TestClaimDoesNotReportExpiredForWaitingClientThatGraduates(t *testing.T) {
 		t.Fatalf("Claim(b) while full = ok=%v expired=%v, want ok=false expired=false (b has never had a session)", ok, expired)
 	}
 
-	sessA, _, _ := m.Claim("a")
-	sessA.CreatedAt = time.Now().Add(-2 * time.Hour) // make "a" TTL-expired so a slot frees up
+	clock.Advance(pastTTL) // "a" is now TTL-expired, so a slot frees up
 
 	sessB, ok, expired := m.Claim("b")
 	if !ok {
@@ -123,18 +143,17 @@ func TestClaimDoesNotReportExpiredForWaitingClientThatGraduates(t *testing.T) {
 // TestClaimReportsExpiredForActuallyEvictedSession is the mirror case: a client whose
 // own real session was evicted, then claims again, must be told so.
 func TestClaimReportsExpiredForActuallyEvictedSession(t *testing.T) {
-	m := NewManager(testConfig(1))
+	m, clock := newTestManager(1)
 
-	sessA, _, _ := m.Claim("a")
-	sessA.CreatedAt = time.Now().Add(-2 * time.Hour) // TTL-expired
+	m.Claim("a")
+	clock.Advance(pastTTL)
 
 	// "b" takes the freed-up slot, evicting "a".
 	if _, ok, _ := m.Claim("b"); !ok {
 		t.Fatal("Claim(b) should have succeeded: 'a' is TTL-expired")
 	}
 
-	sessB, _, _ := m.Claim("b")
-	sessB.CreatedAt = time.Now().Add(-2 * time.Hour) // now make "b" TTL-expired too
+	clock.Advance(pastTTL) // now "b" is TTL-expired too
 
 	// "a" comes back and reclaims a slot; it really was evicted before, so expired=true.
 	_, ok, expired := m.Claim("a")
@@ -147,7 +166,7 @@ func TestClaimReportsExpiredForActuallyEvictedSession(t *testing.T) {
 }
 
 func TestClaimEnforcesMaxSessions(t *testing.T) {
-	m := NewManager(testConfig(2))
+	m, _ := newTestManager(2)
 
 	if _, ok, _ := m.Claim("a"); !ok {
 		t.Fatal("Claim(a) should have succeeded")
@@ -169,45 +188,42 @@ func TestClaimEnforcesMaxSessions(t *testing.T) {
 }
 
 func TestClaimNeverEvictsWhileUnderCapacity(t *testing.T) {
-	m := NewManager(testConfig(2))
+	m, clock := newTestManager(2)
 
-	sess, _, _ := m.Claim("a")
-	// Make "a" look both TTL- and idle-expired.
-	sess.CreatedAt = time.Now().Add(-2 * time.Hour)
-	sess.LastUpdatedAt = time.Now().Add(-2 * time.Hour)
+	m.Claim("a")
+	clock.Advance(pastTTL) // "a" is now both TTL- and idle-expired
 
 	// There is still a free slot (MaxSessions=2, only 1 session exists), so "a"
 	// must NOT be purged just because a new id shows up.
 	if _, ok, _ := m.Claim("b"); !ok {
 		t.Fatal("Claim(b) should have succeeded (a free slot exists)")
 	}
-	if m.Count() != 2 {
-		t.Fatalf("Count() = %d, want 2 -- expired session 'a' must not be purged while under capacity", m.Count())
+	if got := m.Count(); got != 2 {
+		t.Fatalf("Count() = %d, want 2 -- expired session 'a' must not be purged while under capacity", got)
 	}
 }
 
 func TestClaimEvictsExpiredOnlyAtCapacity(t *testing.T) {
-	m := NewManager(testConfig(1))
+	m, clock := newTestManager(1)
 
-	sess, _, _ := m.Claim("a")
-	sess.CreatedAt = time.Now().Add(-2 * time.Hour) // well past the 1800s TTL
+	sessA, _, _ := m.Claim("a")
+	clock.Advance(pastTTL)
 
 	// Manager is now at capacity (MaxSessions=1); "a" is TTL-expired, so it should
 	// be reclaimed for the new id.
 	if _, ok, _ := m.Claim("b"); !ok {
 		t.Fatal("Claim(b) should have succeeded: 'a' is TTL-expired and should be purged")
 	}
-	if _, stillThere, _ := m.Claim("a"); stillThere {
-		t.Fatal("'a' should have been evicted, not still present")
+	if again, _, _ := m.Claim("a"); again == sessA {
+		t.Fatal("'a' should have been evicted, not handed back")
 	}
 }
 
 func TestClaimEvictsIdleOnlyAtCapacity(t *testing.T) {
-	m := NewManager(testConfig(1))
+	m, clock := newTestManager(1)
 
-	sess, _, _ := m.Claim("a")
-	sess.CreatedAt = time.Now()                            // fresh, well under TTL
-	sess.LastUpdatedAt = time.Now().Add(-10 * time.Minute) // past the 300s idle timeout
+	m.Claim("a")
+	clock.Advance(pastIdle) // past the idle timeout, well under the TTL
 
 	if _, ok, _ := m.Claim("b"); !ok {
 		t.Fatal("Claim(b) should have succeeded: 'a' is idle-expired and should be purged")
@@ -215,7 +231,7 @@ func TestClaimEvictsIdleOnlyAtCapacity(t *testing.T) {
 }
 
 func TestClaimRefusesWhenFullAndNothingEvictable(t *testing.T) {
-	m := NewManager(testConfig(1))
+	m, _ := newTestManager(1)
 
 	m.Claim("a") // fresh: neither TTL- nor idle-expired
 
@@ -230,18 +246,18 @@ func TestClaimRefusesWhenFullAndNothingEvictable(t *testing.T) {
 // deleted out from under it -- eviction should skip it and leave the new client
 // waiting, rather than silently discarding the locked request's in-progress work.
 func TestClaimSkipsEvictingActivelyLockedSession(t *testing.T) {
-	m := NewManager(testConfig(1))
+	m, clock := newTestManager(1)
 
 	sess, _, _ := m.Claim("a")
-	sess.CreatedAt = time.Now().Add(-2 * time.Hour) // well past the TTL
+	clock.Advance(pastTTL)
 
 	sess.Lock() // simulate an in-flight handler mid-request on "a"
 
 	if _, ok, _ := m.Claim("b"); ok {
 		t.Fatal("Claim(b) should have failed: 'a' is expired but actively locked, so nothing was evictable")
 	}
-	if m.Count() != 1 {
-		t.Fatalf("Count() = %d, want 1 -- the locked, in-use session must still be present", m.Count())
+	if got := m.Count(); got != 1 {
+		t.Fatalf("Count() = %d, want 1 -- the locked, in-use session must still be present", got)
 	}
 
 	sess.Unlock() // the simulated handler finishes
@@ -253,31 +269,32 @@ func TestClaimSkipsEvictingActivelyLockedSession(t *testing.T) {
 
 // TestClaimConcurrentNeverExceedsCapacity hammers Claim with many goroutines and many
 // distinct ids and asserts the manager never over-commits MaxSessions and never
-// panics/deadlocks. This doesn't replace -race (unavailable in this environment without
-// cgo), but it does exercise the locking paths this package is built around under real
-// concurrent contention, which the rest of this file's sequential tests cannot.
+// panics/deadlocks; run under -race it also checks the locking itself.
 func TestClaimConcurrentNeverExceedsCapacity(t *testing.T) {
-	const maxSessions = 5
-	const goroutines = 50
+	const (
+		maxSessions = 5  // well under goroutines, so most claims contend for a full manager
+		goroutines  = 50 // distinct clients claiming concurrently
+		claimsEach  = 20 // repeated claims per client, mixing creation and touches
+	)
 
-	m := NewManager(testConfig(maxSessions))
+	m, _ := newTestManager(maxSessions)
 
 	done := make(chan struct{})
-	for i := 0; i < goroutines; i++ {
-		go func(i int) {
+	for i := range goroutines {
+		go func() {
 			defer func() { done <- struct{}{} }()
 			id := fmt.Sprintf("client-%d", i)
-			for j := 0; j < 20; j++ {
+			for range claimsEach {
 				if sess, ok, _ := m.Claim(id); ok {
 					sess.Lock()
 					_ = sess.Dim
 					sess.Unlock()
 				}
 			}
-		}(i)
+		}()
 	}
 
-	for i := 0; i < goroutines; i++ {
+	for range goroutines {
 		<-done
 	}
 

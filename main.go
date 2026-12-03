@@ -57,12 +57,7 @@ func trimmedVersion() string {
 func main() {
 	wx := webapp.NewWebApp("./config.json")
 	wx.Version = version
-
-	wx.Server.POST("/reset", wx.Reset)
-	wx.Server.POST("/switch", wx.Switch)
-	wx.Server.POST("/revert", wx.RevertMove)
-	wx.Server.GET("/wait", wx.Wait)
-	wx.Server.GET("/", wx.InitHTMX)
+	wx.RegisterRoutes()
 
 	// Buffered so the goroutine can always send, whether main() is still waiting on it
 	// (a Start failure) or has already moved on to a normal signal-triggered shutdown.

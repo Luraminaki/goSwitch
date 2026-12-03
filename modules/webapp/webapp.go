@@ -26,6 +26,12 @@ import (
 
 const sessionCookieName = "goswitch_sid"
 
+// Client-facing error messages, shared with the tests that assert them.
+const (
+	errNothingToRevert   = "Not allowed: Nothing to revert to"
+	errSwitchOutOfBounds = "Params error: row/col out of bounds for the current board"
+)
+
 // debugEnabled reports whether Debug-level logging is actually enabled, so callers can
 // skip building an expensive message (a Sprintf over a whole map/slice, or a full O(N^2)
 // PrettyPrintGrid string) when it would just be discarded. Deliberately doesn't call
@@ -54,6 +60,10 @@ type WebAppX struct {
 	// even have) a real session could still hold an unbounded number of open SSE
 	// connections/goroutines.
 	waitingConns atomic.Int32
+
+	// waitPollInterval is how often Wait rechecks for a free slot: the config's
+	// SessionWaitCheckIntervalSeconds in production, shortened by tests.
+	waitPollInterval time.Duration
 }
 
 // configView adapts a session's live game settings plus the app-wide list of
@@ -141,12 +151,24 @@ func NewWebApp(configPath string) *WebAppX {
 
 	webApp := &WebAppX{
 		Config:    &config,
-		Sessions:  session.NewManager(&config),
+		Sessions:  session.NewManager(&config, time.Now),
 		Server:    server,
 		LogCloser: logCloser,
+
+		waitPollInterval: time.Duration(config.SessionWaitCheckIntervalSeconds) * time.Second,
 	}
 
 	return webApp
+}
+
+// RegisterRoutes binds every game route to its handler, so main and the tests serve
+// the exact same route table.
+func (wx *WebAppX) RegisterRoutes() {
+	wx.Server.GET("/", wx.InitHTMX)
+	wx.Server.POST("/reset", wx.Reset)
+	wx.Server.POST("/switch", wx.Switch)
+	wx.Server.POST("/revert", wx.RevertMove)
+	wx.Server.GET("/wait", wx.Wait)
 }
 
 // readSessionCookie returns the session ID from the client's goswitch_sid cookie, if
@@ -357,12 +379,10 @@ func (wx *WebAppX) RevertMove(c echo.Context) error {
 
 	pos, ok := sess.Game.PopLastMove()
 	if !ok {
-		const errMsg = "Not allowed: Nothing to revert to"
-
-		slog.Info(errMsg, utils.FuncAttrKey, utils.Caller())
+		slog.Info(errNothingToRevert, utils.FuncAttrKey, utils.Caller())
 
 		state := wx.gameState(sess, expired)
-		state.Response = pageResponse{Status: "ERROR", Error: errMsg}
+		state.Response = pageResponse{Status: "ERROR", Error: errNothingToRevert}
 		sess.Unlock()
 
 		return c.Render(http.StatusOK, "index", state)
@@ -407,11 +427,10 @@ func (wx *WebAppX) Switch(c echo.Context) error {
 	// Bounds-checked here (rather than in ParseRowCol) since the valid range depends
 	// on this session's current board size, which isn't known/lockable until now.
 	if row < 0 || row >= sess.Game.Dim || col < 0 || col >= sess.Game.Dim {
-		const errMsg = "Params error: row/col out of bounds for the current board"
 		resp["Status"] = "ERROR"
-		resp["Error"] = errMsg
+		resp["Error"] = errSwitchOutOfBounds
 
-		slog.Warn(errMsg, utils.FuncAttrKey, utils.Caller())
+		slog.Warn(errSwitchOutOfBounds, utils.FuncAttrKey, utils.Caller())
 
 		state := wx.gameState(sess, expired)
 		state.Response = responseFromMap(resp)
@@ -461,8 +480,7 @@ func (wx *WebAppX) Wait(c echo.Context) error {
 	resp.Header().Set("Connection", "keep-alive")
 	resp.WriteHeader(http.StatusOK)
 
-	interval := time.Duration(wx.Config.SessionWaitCheckIntervalSeconds) * time.Second
-	ticker := time.NewTicker(interval)
+	ticker := time.NewTicker(wx.waitPollInterval)
 	defer ticker.Stop()
 
 	ctx := c.Request().Context()
