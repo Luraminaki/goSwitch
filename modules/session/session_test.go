@@ -367,3 +367,26 @@ func TestPruneExpiredIDs(t *testing.T) {
 		t.Fatalf("Claim(a) long after its eviction = ok=%v expired=%v, want ok=true expired=false", ok, expired)
 	}
 }
+
+func TestValidID(t *testing.T) {
+	id, err := NewID()
+	if err != nil {
+		t.Fatalf("NewID() returned an error: %v", err)
+	}
+	if !ValidID(id) {
+		t.Fatalf("ValidID(%q) = false for a NewID() value", id)
+	}
+
+	for _, bad := range []string{
+		"",
+		"client-a",
+		"0123456789ABCDEF0123456789ABCDEF",
+		"0123456789abcdef0123456789abcde",
+		"0123456789abcdef0123456789abcdef0",
+		"0123456789abcdef0123456789abcdeg",
+	} {
+		if ValidID(bad) {
+			t.Errorf("ValidID(%q) = true, want false", bad)
+		}
+	}
+}

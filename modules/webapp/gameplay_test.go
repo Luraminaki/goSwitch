@@ -210,7 +210,7 @@ func TestHTMXPostRendersGameFragment(t *testing.T) {
 	client := newClient(t)
 	app.joinGame(t, client)
 
-	res := app.htmxPost(t, client, "/switch?row=0&col=0", nil)
+	res := app.htmx(t, client, http.MethodPost, "/switch?row=0&col=0")
 
 	mustNotContain(t, "htmx POST /switch", res.body, "<!DOCTYPE html>")
 	mustContain(t, "htmx POST /switch", res.body, historyMove0)

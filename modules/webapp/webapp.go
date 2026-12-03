@@ -109,6 +109,9 @@ type pageState struct {
 	Moves    []int
 	Win      bool
 
+	// Starting marks the page shell sent to a client without a session cookie; it
+	// fetches the real board once the cookie is set (see startVisit).
+	Starting bool
 	Waiting  bool
 	Expired  bool
 	Response pageResponse
@@ -182,6 +185,7 @@ func (wx *WebAppX) RegisterRoutes() {
 	wx.Server.POST("/switch", wx.Switch)
 	wx.Server.POST("/revert", wx.RevertMove)
 	wx.Server.GET("/wait", wx.Wait)
+	wx.Server.GET("/healthz", Healthz)
 }
 
 // validateDefaultBoard rejects a configured default (Dim, ToggleSequence) pair for which
@@ -197,53 +201,18 @@ func validateDefaultBoard(config *utils.Config) error {
 }
 
 // readSessionCookie returns the session ID from the client's goswitch_sid cookie, if
-// present and non-empty.
+// present and shaped like an ID NewID mints. Anything else is ignored, so arbitrary
+// client-chosen strings never become session map keys.
 func readSessionCookie(c echo.Context) (id string, ok bool) {
 	cookie, err := c.Cookie(sessionCookieName)
-	if err != nil || cookie.Value == "" {
+	if err != nil || !session.ValidID(cookie.Value) {
 		return "", false
 	}
 	return cookie.Value, true
 }
 
-// resolveSession maps the incoming request to its session, minting a new candidate ID
-// when the client has none. The cookie is always (re)written, even when the manager is
-// at capacity, so a waiting client's later /wait SSE connection can claim the same ID
-// once a slot frees up. expired reports whether this id previously had a real session
-// that was since purged for TTL/idle-timeout under capacity pressure (as opposed to id
-// being brand new, or having only ever failed to get a session while waiting for a
-// slot) -- worth telling a genuinely-expired client, since otherwise their board just
-// silently resets with no explanation. err is non-nil only if a new id could not be
-// generated at all (e.g. the OS entropy source failed).
-func (wx *WebAppX) resolveSession(c echo.Context) (sess *session.Session, ok bool, expired bool, err error) {
-	id, hadCookie := readSessionCookie(c)
-	if !hadCookie {
-		id, err = session.NewID()
-		if err != nil {
-			return nil, false, false, err
-		}
-	}
-
-	sess, ok, expired = wx.Sessions.Claim(id)
-
-	// MaxAge reflects the session's actual remaining server-side TTL (from creation),
-	// not a fixed value re-rolled on every request -- otherwise the cookie's client-
-	// visible lifetime keeps looking freshly-reset forever, even as the session
-	// approaches its real, unmoving eviction deadline. Falls back to the full TTL when
-	// there's no session yet (the waiting-room case), matching the config's own default.
-	maxAge := wx.Config.SessionTTLSeconds
-	if ok {
-		maxAge = cookieMaxAge(wx.Sessions.SessionMaxAge(sess))
-	}
-
-	cookie := &http.Cookie{
-		Name:     sessionCookieName,
-		Value:    id,
-		Path:     "/",
-		MaxAge:   maxAge,
-		HttpOnly: true,
-		SameSite: http.SameSiteLaxMode,
-	}
+// setSessionCookie (re)writes the session cookie for id with the given MaxAge.
+func (wx *WebAppX) setSessionCookie(c echo.Context, id string, maxAge int) {
 	// c.Scheme() trusts the X-Forwarded-Proto header, which is only safe to rely on
 	// behind a real reverse proxy (Config.TrustProxyHeaders) -- otherwise a direct
 	// client could set that header itself and force Secure false on a real TLS
@@ -253,12 +222,16 @@ func (wx *WebAppX) resolveSession(c echo.Context) (sess *session.Session, ok boo
 	if wx.Config.TrustProxyHeaders {
 		secure = c.Scheme() == "https"
 	}
-	if secure {
-		cookie.Secure = true
-	}
-	c.SetCookie(cookie)
 
-	return sess, ok, expired, nil
+	c.SetCookie(&http.Cookie{ //nolint:gosec // Secure is set whenever the client connection is TLS; forcing it would break plain-http local play
+		Name:     sessionCookieName,
+		Value:    id,
+		Path:     "/",
+		MaxAge:   maxAge,
+		Secure:   secure,
+		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
+	})
 }
 
 // cookieMaxAge converts a session's remaining lifetime into a cookie MaxAge, rounded up
@@ -305,28 +278,59 @@ func (wx *WebAppX) waitState() pageState {
 	return state
 }
 
-// withSession resolves the session for c, handling the two outcomes shared by every
-// handler itself: a resolution failure (logged, 500) or a client that must wait (the
-// waiting-room page rendered). In either case handled is true and the caller should
-// just `return err` immediately. Only when handled is false does the caller have a real
-// sess to work with.
+// withSession resolves the session for c, handling the outcomes every handler shares:
+// a client without a valid cookie (see startVisit) and a client that must wait (the
+// waiting room rendered). In either case handled is true and the caller should just
+// `return err` immediately. Only when handled is false does the caller have a real sess
+// to work with. The cookie is rewritten even for a waiting client, so its /wait stream
+// can later claim the same ID. expired reports whether the ID's previous session was
+// purged, worth telling the player since their board otherwise silently resets.
 func (wx *WebAppX) withSession(c echo.Context) (sess *session.Session, expired bool, handled bool, err error) {
-	sess, ok, expired, resolveErr := wx.resolveSession(c)
-	if resolveErr != nil {
-		slog.Error(fmt.Sprintf("resolveSession failed: %v", resolveErr), utils.FuncAttrKey, utils.Caller())
-		return nil, false, true, c.NoContent(http.StatusInternalServerError)
+	id, hasCookie := readSessionCookie(c)
+	if !hasCookie {
+		return nil, false, true, wx.startVisit(c)
 	}
+
+	sess, ok, expired := wx.Sessions.Claim(id)
 	if !ok {
+		wx.setSessionCookie(c, id, wx.Config.SessionTTLSeconds)
 		slog.Info("Client waiting for a session slot", utils.FuncAttrKey, utils.Caller())
 		return nil, false, true, wx.render(c, wx.waitState())
 	}
+
+	// MaxAge tracks the session's real remaining TTL instead of rolling forward on
+	// every request, so the cookie never outlives the server-side session.
+	wx.setSessionCookie(c, id, cookieMaxAge(wx.Sessions.SessionMaxAge(sess)))
 	return sess, expired, false, nil
+}
+
+// startVisit answers a client without a valid session cookie: it mints an ID and sets
+// the cookie, but claims no session slot. The page shell it renders fetches the board
+// with a follow-up request that carries the cookie back; only that request claims a
+// slot, which crawlers, health checks and other cookieless clients never send.
+func (wx *WebAppX) startVisit(c echo.Context) error {
+	id, err := session.NewID()
+	if err != nil {
+		slog.Error(fmt.Sprintf("session.NewID failed: %v", err), utils.FuncAttrKey, utils.Caller())
+		return c.NoContent(http.StatusInternalServerError)
+	}
+
+	wx.setSessionCookie(c, id, wx.Config.SessionTTLSeconds)
+	state := wx.baseState()
+	state.Starting = true
+	return wx.render(c, state)
+}
+
+// Healthz reports the server is up without touching sessions.
+func Healthz(c echo.Context) error {
+	return c.String(http.StatusOK, "ok")
 }
 
 // render answers with state: the full page for a normal navigation, or the game
 // fragment for an htmx request, which swaps it into <body>. A waiting client reached
 // through htmx gets a full reload instead, since the waiting room's SSE hookup lives on
-// <body> itself, which a swap never replaces.
+// <body> itself, which a swap never replaces; an htmx request without a session cookie
+// gets a note that cookies are needed.
 func (wx *WebAppX) render(c echo.Context, state pageState) error {
 	resp := c.Response()
 	// The same URL answers differently with and without HX-Request.
@@ -335,11 +339,17 @@ func (wx *WebAppX) render(c echo.Context, state pageState) error {
 	if c.Request().Header.Get(headerHXRequest) != "true" {
 		return c.Render(http.StatusOK, "index", state)
 	}
-	if state.Waiting {
+	switch {
+	case state.Waiting:
 		resp.Header().Set(headerHXRefresh, "true")
 		return c.NoContent(http.StatusOK)
+	case state.Starting:
+		// Not the auto-loading shell: if this browser never returns the cookie, that
+		// would refetch forever.
+		return c.Render(http.StatusOK, "cookie-missing", state)
+	default:
+		return c.Render(http.StatusOK, "game", state)
 	}
-	return c.Render(http.StatusOK, "game", state)
 }
 
 // renderSession locks sess, snapshots its state (with Response set from resp), renders

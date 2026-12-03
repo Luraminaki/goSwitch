@@ -34,15 +34,32 @@ type Session struct {
 	sync.Mutex
 }
 
+// idBytes is how many random bytes a session ID carries; NewID hex-encodes them.
+const idBytes = 16
+
 // NewID returns a random, URL/cookie-safe session identifier. Callers must handle a
 // non-nil error explicitly (e.g. render an error response) rather than relying on a
 // panic + recover-middleware safety net.
 func NewID() (string, error) {
-	b := make([]byte, 16)
+	b := make([]byte, idBytes)
 	if _, err := rand.Read(b); err != nil {
 		return "", fmt.Errorf("session: failed to generate a random id: %w", err)
 	}
 	return hex.EncodeToString(b), nil
+}
+
+// ValidID reports whether id has the exact shape NewID produces: 2*idBytes lowercase
+// hex digits.
+func ValidID(id string) bool {
+	if len(id) != 2*idBytes {
+		return false
+	}
+	for _, r := range id {
+		if (r < '0' || r > '9') && (r < 'a' || r > 'f') {
+			return false
+		}
+	}
+	return true
 }
 
 // Manager tracks live sessions and enforces MaxSessions/TTL/idle-timeout, purging

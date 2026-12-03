@@ -52,6 +52,10 @@ var testEpoch = time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC)
 const (
 	// waitingMarker is the waiting room's legend (webui/waiting.html).
 	waitingMarker = "All Tables Are Busy"
+	// startingMarker is the legend of the cookieless page shell (webui/starting.html).
+	startingMarker = "Dealing Your Board"
+	// cookieMissingMarker is the legend shown to an htmx request without a cookie.
+	cookieMissingMarker = "Session Cookie Missing"
 	// expiredMarker opens the session-expired notice (webui/game.html).
 	expiredMarker = "SYSTEM MESSAGE"
 	// readyEvent is the SSE event line Wait sends once a slot is free.
@@ -207,18 +211,28 @@ func (a *testApp) post(t *testing.T, client *http.Client, path string, form url.
 	return mustDo(t, client, newRequest(t, http.MethodPost, a.srv.URL+path, form))
 }
 
-// htmxPost sends a POST for path the way htmx does, with the HX-Request header.
-func (a *testApp) htmxPost(t *testing.T, client *http.Client, path string, form url.Values) result {
+// htmx sends a request for path the way htmx does, with the HX-Request header.
+func (a *testApp) htmx(t *testing.T, client *http.Client, method, path string) result {
 	t.Helper()
-	req := newRequest(t, http.MethodPost, a.srv.URL+path, form)
+	req := newRequest(t, method, a.srv.URL+path, nil)
 	req.Header.Set(headerHXRequest, "true")
 	return mustDo(t, client, req)
 }
 
-// joinGame loads the page the way a browser does and returns the page that shows the
-// client's board (or the waiting room).
+// joinGame loads the page the way a browser does: a first visit gets the page shell,
+// whose htmx request fetches the board, and a waiting answer to that triggers a full
+// reload. It returns the response that finally shows the board or the waiting room.
 func (a *testApp) joinGame(t *testing.T, client *http.Client) result {
 	t.Helper()
+
+	res := a.get(t, client, "/")
+	if !strings.Contains(res.body, startingMarker) {
+		return res
+	}
+	res = a.htmx(t, client, http.MethodGet, "/")
+	if res.header.Get(headerHXRefresh) != "true" {
+		return res
+	}
 	return a.get(t, client, "/")
 }
 

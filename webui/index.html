@@ -25,6 +25,8 @@
   <body id="goSwitch" aria-live="polite" aria-atomic="true" {{ if .Waiting }}hx-ext="sse" sse-connect="/wait" sse-swap="ready" sse-close="ready"{{ end }}>
     {{ if .Waiting }}
       {{ template "waiting" . }}
+    {{ else if .Starting }}
+      {{ template "starting" . }}
     {{ else }}
       {{ template "game" . }}
     {{ end }}

@@ -4,6 +4,8 @@ import (
 	"net/http"
 	"testing"
 	"time"
+
+	session "goSwitch/modules/session"
 )
 
 // sessionCookieOf returns the session cookie a response set, failing the test if none.
@@ -26,7 +28,7 @@ func sessionCookieOf(t *testing.T, res result) *http.Cookie {
 func TestSessionCookieAttributes(t *testing.T) {
 	app := newTestApp(t, nil)
 
-	cookie := sessionCookieOf(t, app.joinGame(t, http.DefaultClient))
+	cookie := sessionCookieOf(t, app.get(t, http.DefaultClient, "/"))
 
 	if !cookie.HttpOnly {
 		t.Error("session cookie should be HttpOnly")
@@ -132,12 +134,93 @@ func TestHTMXWaitingClientGetsFullReload(t *testing.T) {
 	clientB := newClient(t)
 	app.joinGame(t, clientB)
 
-	res := app.htmxPost(t, clientB, "/switch?row=0&col=0", nil)
+	res := app.htmx(t, clientB, http.MethodPost, "/switch?row=0&col=0")
 
 	if got := res.header.Get(headerHXRefresh); got != "true" {
 		t.Fatalf("%s = %q, want \"true\"", headerHXRefresh, got)
 	}
 	if res.body != "" {
 		t.Fatalf("body = %q, want empty (the page reloads)", res.body)
+	}
+}
+
+// TestCookielessVisitsClaimNoSession is a regression test: every request without a
+// cookie used to create a session, so one client could fill MaxSessions in seconds and
+// hold every slot for the idle timeout. A cookieless visit now only gets the page shell
+// and a fresh, well-formed cookie.
+func TestCookielessVisitsClaimNoSession(t *testing.T) {
+	const visits = 2 * testMaxSessions // more than enough to have filled every slot before
+	app := newTestApp(t, nil)
+
+	for range visits {
+		res := app.get(t, http.DefaultClient, "/")
+		mustContain(t, "cookieless GET /", res.body, startingMarker)
+		if id := sessionCookieOf(t, res).Value; !session.ValidID(id) {
+			t.Fatalf("cookieless GET / set a malformed session id %q", id)
+		}
+	}
+
+	if got := app.wx.Sessions.Count(); got != 0 {
+		t.Fatalf("Sessions.Count() after %d cookieless visits = %d, want 0", visits, got)
+	}
+}
+
+// TestMalformedCookieIsIgnored checks a cookie that is not a NewID-shaped value never
+// becomes a session key: the client is treated as new and handed a valid cookie.
+func TestMalformedCookieIsIgnored(t *testing.T) {
+	app := newTestApp(t, nil)
+
+	for _, value := range []string{
+		"../../etc/passwd",
+		"0123456789ABCDEF0123456789ABCDEF",  // uppercase hex
+		"0123456789abcdef0123456789abcde",   // one digit short
+		"0123456789abcdef0123456789abcdef0", // one digit long
+		"0123456789abcdef0123456789abcdeg",  // non-hex digit
+	} {
+		for _, route := range []struct{ method, path string }{
+			{http.MethodGet, "/"},
+			{http.MethodPost, "/switch?row=0&col=0"},
+		} {
+			req := newRequest(t, route.method, app.srv.URL+route.path, nil)
+			req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: value}) //nolint:gosec // a request cookie: Secure/HttpOnly/SameSite only exist on responses
+			res := mustDo(t, http.DefaultClient, req)
+
+			mustContain(t, route.path+" with cookie "+value, res.body, startingMarker)
+			if id := sessionCookieOf(t, res).Value; id == value || !session.ValidID(id) {
+				t.Fatalf("%s with cookie %q set session id %q, want a fresh valid one", route.path, value, id)
+			}
+		}
+	}
+
+	if got := app.wx.Sessions.Count(); got != 0 {
+		t.Fatalf("Sessions.Count() = %d, want 0: malformed cookies must not create sessions", got)
+	}
+}
+
+// TestHTMXRequestWithoutCookie checks an htmx request with no cookie gets a static
+// note instead of the auto-loading shell, which would refetch forever in a browser
+// that never returns the cookie.
+func TestHTMXRequestWithoutCookie(t *testing.T) {
+	app := newTestApp(t, nil)
+
+	res := app.htmx(t, http.DefaultClient, http.MethodGet, "/")
+
+	mustContain(t, "cookieless htmx GET /", res.body, cookieMissingMarker)
+	mustNotContain(t, "cookieless htmx GET /", res.body, `hx-trigger="load"`)
+}
+
+func TestHealthzTouchesNoSession(t *testing.T) {
+	app := newTestApp(t, nil)
+
+	res := app.get(t, http.DefaultClient, "/healthz")
+
+	if res.status != http.StatusOK || res.body != "ok" {
+		t.Fatalf("GET /healthz = %d %q, want 200 \"ok\"", res.status, res.body)
+	}
+	if cookies := res.header.Values("Set-Cookie"); len(cookies) != 0 {
+		t.Fatalf("GET /healthz set cookies %v, want none", cookies)
+	}
+	if got := app.wx.Sessions.Count(); got != 0 {
+		t.Fatalf("Sessions.Count() after GET /healthz = %d, want 0", got)
 	}
 }

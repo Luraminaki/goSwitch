@@ -1,0 +1,18 @@
+{{ define "starting" }}
+{{ template "status-header" . }}
+
+<fieldset hx-get="/" hx-trigger="load" hx-target="#goSwitch">
+  <legend>Dealing Your Board</legend>
+  <p>One moment...</p>
+  <noscript><p>goSwitch needs JavaScript enabled to play.</p></noscript>
+</fieldset>
+{{ end }}
+
+{{ define "cookie-missing" }}
+{{ template "status-header" . }}
+
+<fieldset>
+  <legend>Session Cookie Missing</legend>
+  <p>goSwitch keeps your board in a cookie, and this browser did not send it back. Allow cookies for this site, then reload the page to deal a new board.</p>
+</fieldset>
+{{ end }}
