@@ -3,8 +3,11 @@ package webapp
 import (
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/labstack/echo/v4"
 )
 
 // Move-history renderings (webui/trivia.html) used across the gameplay tests.
@@ -197,5 +200,21 @@ func TestValidateDefaultBoard(t *testing.T) {
 	err := validateDefaultBoard(&config)
 	if err == nil || !strings.Contains(err.Error(), "'Dim' 2 with 'ToggleSequence' patterns [0 4 8]") {
 		t.Fatalf("validateDefaultBoard() with Dim=2 and every pattern = %v, want the degenerate-board error", err)
+	}
+}
+
+// TestHTMXPostRendersGameFragment is a regression test: htmx swaps the response into
+// <body>, so an htmx request must get the game fragment, not a whole HTML document.
+func TestHTMXPostRendersGameFragment(t *testing.T) {
+	app := newTestApp(t, nil)
+	client := newClient(t)
+	app.joinGame(t, client)
+
+	res := app.htmxPost(t, client, "/switch?row=0&col=0", nil)
+
+	mustNotContain(t, "htmx POST /switch", res.body, "<!DOCTYPE html>")
+	mustContain(t, "htmx POST /switch", res.body, historyMove0)
+	if vary := res.header.Values(echo.HeaderVary); !slices.Contains(vary, headerHXRequest) {
+		t.Fatalf("Vary = %v, want it to list %s", vary, headerHXRequest)
 	}
 }

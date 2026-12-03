@@ -207,6 +207,14 @@ func (a *testApp) post(t *testing.T, client *http.Client, path string, form url.
 	return mustDo(t, client, newRequest(t, http.MethodPost, a.srv.URL+path, form))
 }
 
+// htmxPost sends a POST for path the way htmx does, with the HX-Request header.
+func (a *testApp) htmxPost(t *testing.T, client *http.Client, path string, form url.Values) result {
+	t.Helper()
+	req := newRequest(t, http.MethodPost, a.srv.URL+path, form)
+	req.Header.Set(headerHXRequest, "true")
+	return mustDo(t, client, req)
+}
+
 // joinGame loads the page the way a browser does and returns the page that shows the
 // client's board (or the waiting room).
 func (a *testApp) joinGame(t *testing.T, client *http.Client) result {

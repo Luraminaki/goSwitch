@@ -28,6 +28,12 @@ import (
 
 const sessionCookieName = "goswitch_sid"
 
+// htmx request/response headers (https://htmx.org/reference/#headers).
+const (
+	headerHXRequest = "HX-Request"
+	headerHXRefresh = "HX-Refresh"
+)
+
 // Client-facing error messages, shared with the tests that assert them.
 const (
 	errNothingToRevert   = "Not allowed: Nothing to revert to"
@@ -312,9 +318,28 @@ func (wx *WebAppX) withSession(c echo.Context) (sess *session.Session, expired b
 	}
 	if !ok {
 		slog.Info("Client waiting for a session slot", utils.FuncAttrKey, utils.Caller())
-		return nil, false, true, c.Render(http.StatusOK, "index", wx.waitState())
+		return nil, false, true, wx.render(c, wx.waitState())
 	}
 	return sess, expired, false, nil
+}
+
+// render answers with state: the full page for a normal navigation, or the game
+// fragment for an htmx request, which swaps it into <body>. A waiting client reached
+// through htmx gets a full reload instead, since the waiting room's SSE hookup lives on
+// <body> itself, which a swap never replaces.
+func (wx *WebAppX) render(c echo.Context, state pageState) error {
+	resp := c.Response()
+	// The same URL answers differently with and without HX-Request.
+	resp.Header().Add(echo.HeaderVary, headerHXRequest)
+
+	if c.Request().Header.Get(headerHXRequest) != "true" {
+		return c.Render(http.StatusOK, "index", state)
+	}
+	if state.Waiting {
+		resp.Header().Set(headerHXRefresh, "true")
+		return c.NoContent(http.StatusOK)
+	}
+	return c.Render(http.StatusOK, "game", state)
 }
 
 // renderSession locks sess, snapshots its state (with Response set from resp), renders
@@ -325,7 +350,7 @@ func (wx *WebAppX) renderSession(c echo.Context, sess *session.Session, expired 
 	state.Response = responseFromMap(resp)
 	sess.Unlock()
 
-	return c.Render(http.StatusOK, "index", state)
+	return wx.render(c, state)
 }
 
 func (wx *WebAppX) InitHTMX(c echo.Context) error {
@@ -345,7 +370,7 @@ func (wx *WebAppX) InitHTMX(c echo.Context) error {
 	state := wx.gameState(sess, expired)
 	sess.Unlock()
 
-	return c.Render(http.StatusOK, "index", state)
+	return wx.render(c, state)
 }
 
 func (wx *WebAppX) Reset(c echo.Context) error {
@@ -398,7 +423,7 @@ func (wx *WebAppX) Reset(c echo.Context) error {
 	state.Response = responseFromMap(resp)
 	sess.Unlock()
 
-	return c.Render(http.StatusOK, "index", state)
+	return wx.render(c, state)
 }
 
 func (wx *WebAppX) RevertMove(c echo.Context) error {
@@ -417,7 +442,7 @@ func (wx *WebAppX) RevertMove(c echo.Context) error {
 		state.Response = pageResponse{Status: "ERROR", Error: errNothingToRevert}
 		sess.Unlock()
 
-		return c.Render(http.StatusOK, "index", state)
+		return wx.render(c, state)
 	}
 
 	sess.Game.Switch(pos)
@@ -433,7 +458,7 @@ func (wx *WebAppX) RevertMove(c echo.Context) error {
 	state := wx.gameState(sess, expired)
 	sess.Unlock()
 
-	return c.Render(http.StatusOK, "index", state)
+	return wx.render(c, state)
 }
 
 func (wx *WebAppX) Switch(c echo.Context) error {
@@ -468,7 +493,7 @@ func (wx *WebAppX) Switch(c echo.Context) error {
 		state.Response = responseFromMap(resp)
 		sess.Unlock()
 
-		return c.Render(http.StatusOK, "index", state)
+		return wx.render(c, state)
 	}
 
 	pos := (sess.Game.Dim * row) + col
@@ -487,7 +512,7 @@ func (wx *WebAppX) Switch(c echo.Context) error {
 	state := wx.gameState(sess, expired)
 	sess.Unlock()
 
-	return c.Render(http.StatusOK, "index", state)
+	return wx.render(c, state)
 }
 
 // Wait serves an SSE stream for a client that couldn't get a session slot. It rechecks

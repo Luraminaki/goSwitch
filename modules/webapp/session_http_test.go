@@ -121,3 +121,23 @@ func TestCookieMaxAgeNeverZero(t *testing.T) {
 		t.Fatalf("session cookie MaxAge with 0.5 s of TTL left = %d, want 1", got)
 	}
 }
+
+// TestHTMXWaitingClientGetsFullReload is a regression test: an htmx request landing in
+// the waiting room used to swap the waiting page into <body> without the sse-connect
+// attribute that lives on <body> itself, so the client never joined. It must be told
+// to reload the whole page instead.
+func TestHTMXWaitingClientGetsFullReload(t *testing.T) {
+	app := newTestApp(t, oneSlot)
+	app.fillOnlySlot(t)
+	clientB := newClient(t)
+	app.joinGame(t, clientB)
+
+	res := app.htmxPost(t, clientB, "/switch?row=0&col=0", nil)
+
+	if got := res.header.Get(headerHXRefresh); got != "true" {
+		t.Fatalf("%s = %q, want \"true\"", headerHXRefresh, got)
+	}
+	if res.body != "" {
+		t.Fatalf("body = %q, want empty (the page reloads)", res.body)
+	}
+}
