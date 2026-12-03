@@ -4,8 +4,8 @@ package webapp
 
 import (
 	"context"
+	"fmt"
 	"io"
-	"log"
 	"log/slog"
 	"net/http"
 	"sync/atomic"
@@ -75,19 +75,40 @@ type WebAppX struct {
 	waitPollInterval time.Duration
 }
 
-// WebApp
-
-func NewWebApp(configPath string) *WebAppX {
+// NewWebApp loads the configuration at configPath and the page templates, sets up
+// logging and builds the server, without starting it or registering routes. It
+// returns an error instead of exiting, so the caller decides how to stop.
+func NewWebApp(configPath string) (*WebAppX, error) {
 	cfg, err := config.Load(configPath)
 	if err != nil {
-		log.Fatal("Error when loading config: ", err.Error())
+		return nil, fmt.Errorf("loading the config: %w", err)
 	}
-	// Load validated LogLevel, so this cannot fail.
-	level, _ := logging.ParseLevel(cfg.LogLevel)
+	level, err := logging.ParseLevel(cfg.LogLevel)
+	if err != nil {
+		return nil, fmt.Errorf("loading the config: %w", err)
+	}
+	renderer, err := template.New("webui/*.html")
+	if err != nil {
+		return nil, fmt.Errorf("loading the page templates: %w", err)
+	}
+
+	// Last: from here on nothing fails, so the log file handle never leaks.
 	logCloser := logging.Setup(logging.Options{
 		FilePath: cfg.LogFilePath, MaxSizeMB: cfg.LogMaxSizeMB, MaxBackups: cfg.LogMaxBackups, Level: level,
 	})
 
+	return &WebAppX{
+		Config:    &cfg,
+		Sessions:  session.NewManager(&cfg, time.Now),
+		Server:    newServer(&cfg, renderer),
+		LogCloser: logCloser,
+
+		waitPollInterval: time.Duration(cfg.SessionWaitCheckIntervalSeconds) * time.Second,
+	}, nil
+}
+
+// newServer builds the Echo server: timeouts, middleware, static files and renderer.
+func newServer(cfg *config.Config, renderer echo.Renderer) *echo.Echo {
 	server := echo.New()
 	// No WriteTimeout: it would cut /wait's long-lived SSE streams.
 	server.Server.ReadHeaderTimeout = readHeaderTimeout
@@ -122,19 +143,9 @@ func NewWebApp(configPath string) *WebAppX {
 	server.File("/assets/help.css", "webui/assets/help.css")
 	server.File("/assets/htmx.min.js", "webui/assets/htmx.min.js")
 	server.File("/assets/sse.min.js", "webui/assets/sse.min.js")
+	server.Renderer = renderer
 
-	template.NewTemplateRenderer(server, "webui/*.html")
-
-	webApp := &WebAppX{
-		Config:    &cfg,
-		Sessions:  session.NewManager(&cfg, time.Now),
-		Server:    server,
-		LogCloser: logCloser,
-
-		waitPollInterval: time.Duration(cfg.SessionWaitCheckIntervalSeconds) * time.Second,
-	}
-
-	return webApp
+	return server
 }
 
 // RegisterRoutes binds every game route to its handler, so main and the tests serve

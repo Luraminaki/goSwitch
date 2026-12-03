@@ -127,7 +127,10 @@ func newTestApp(t *testing.T, override func(*config.Config)) *testApp {
 	configPath := writeTestConfig(t, override)
 	t.Chdir(repoRoot)
 
-	wx := NewWebApp(configPath)
+	wx, err := NewWebApp(configPath)
+	if err != nil {
+		t.Fatalf("NewWebApp() = %v, want nil", err)
+	}
 	wx.Version = testVersion
 	clock := fakeclock.New(testEpoch)
 	wx.Sessions = session.NewManager(wx.Config, clock.Now)

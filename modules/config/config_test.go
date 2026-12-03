@@ -162,7 +162,21 @@ func TestLoadValidFile(t *testing.T) {
 	}
 }
 
-// TestLoadConfigRejectsUnknownKey is a regression test: a misspelled key used to be
+// TestLoadReportsUnreadableFiles checks a missing or malformed file is an error naming
+// the file.
+func TestLoadReportsUnreadableFiles(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "absent.json")
+	if _, err := Load(missing); err == nil || !strings.Contains(err.Error(), "opening "+missing) {
+		t.Errorf("Load() on a missing file = %v, want an error opening it", err)
+	}
+
+	malformed := writeConfigFile(t, []byte("{"))
+	if _, err := Load(malformed); err == nil || !strings.Contains(err.Error(), "parsing "+malformed) {
+		t.Errorf("Load() on malformed JSON = %v, want an error parsing it", err)
+	}
+}
+
+// TestLoadRejectsUnknownKey is a regression test: a misspelled key used to be
 // ignored, silently leaving its field at the zero value or its default.
 func TestLoadRejectsUnknownKey(t *testing.T) {
 	data := marshalConfig(t, validConfig())

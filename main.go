@@ -47,55 +47,64 @@ func trimmedVersion() string {
 }
 
 func main() {
+	if err := run(); err != nil {
+		fmt.Fprintf(os.Stderr, "goSwitch: %v\n", err)
+		os.Exit(1)
+	}
+}
+
+// run builds the app, serves until a shutdown signal arrives or the server fails, then
+// shuts it down gracefully. It returns why the app could not start or keep serving.
+func run() error {
 	// Registered before the server starts, so a signal arriving during startup still
 	// triggers the graceful path instead of killing the process outright.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	wx := webapp.NewWebApp("./config.json")
+	wx, err := webapp.NewWebApp("./config.json")
+	if err != nil {
+		return err
+	}
 	wx.Version = version
 	wx.RegisterRoutes()
 	wx.Server.Server.BaseContext = func(net.Listener) context.Context { return ctx }
 
-	// Buffered so the goroutine can always send, whether main() is still waiting on it
-	// (a Start failure) or has already moved on to a normal signal-triggered shutdown.
+	// Buffered so the goroutine can always send, whether run is still waiting on it
+	// (a Start failure) or has already moved on to a signal-triggered shutdown.
 	serveErr := make(chan error, 1)
 	go func() {
 		err := wx.Server.Start(":" + wx.Config.Port)
-		if err != nil && !errors.Is(err, http.ErrServerClosed) {
-			serveErr <- err
-			return
+		if errors.Is(err, http.ErrServerClosed) {
+			err = nil
 		}
-		serveErr <- nil
+		serveErr <- err
 	}()
 
-	// Routed through slog (not wx.Server.Logger.Fatal/Error) so both a Start failure
-	// and a Shutdown error land in the same rotating log file operators actually watch,
-	// instead of only on stdout -- and, critically, so a Start failure still reaches the
-	// cleanup below rather than Logger.Fatal's immediate os.Exit skipping it entirely.
-	startFailed := false
 	select {
 	case <-ctx.Done():
 		slog.Info("Shutting down...", logging.FuncAttrKey, logging.Caller())
-	case err := <-serveErr:
-		startFailed = err != nil
-		if startFailed {
+	case err = <-serveErr:
+		if err != nil {
+			// Logged here too, so the failure reaches the log file operators watch.
 			slog.Error(fmt.Sprintf("server failed to start: %v", err), logging.FuncAttrKey, logging.Caller())
+			err = fmt.Errorf("server failed to start: %w", err)
 		}
 	}
 
+	shutdown(wx)
+	return err
+}
+
+// shutdown stops the server, giving in-flight requests shutdownTimeout to finish, and
+// closes the log file.
+func shutdown(wx *webapp.WebAppX) {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 	defer cancel()
 
 	if err := wx.Server.Shutdown(shutdownCtx); err != nil {
 		slog.Error(fmt.Sprintf("error during shutdown: %v", err), logging.FuncAttrKey, logging.Caller())
 	}
-
 	if err := wx.LogCloser.Close(); err != nil {
 		slog.Error(fmt.Sprintf("failed to close log file: %v", err), logging.FuncAttrKey, logging.Caller())
-	}
-
-	if startFailed {
-		os.Exit(1)
 	}
 }

@@ -1,34 +1,32 @@
-// Package template adapts Go's html/template to echo.Renderer, parsing all
-// webui/*.html files up front and dispatching by template name.
+// Package template adapts Go's html/template to echo.Renderer, parsing every page
+// template up front and dispatching by template name.
 package template
 
 import (
-	"io"
-
 	"html/template"
+	"io"
 
 	"github.com/labstack/echo/v4"
 )
 
-type Template struct {
-	Templates *template.Template
+// Renderer executes the parsed templates by name, as Echo's c.Render asks.
+type Renderer struct {
+	templates *template.Template
 }
 
-func (t *Template) Render(w io.Writer, name string, data interface{}, _ echo.Context) error {
-	return t.Templates.ExecuteTemplate(w, name, data)
-}
-
-func NewTemplateRenderer(e *echo.Echo, paths ...string) {
+// New parses every file matching each of patterns (filepath.Glob syntax) into one
+// template set, so templates can reference each other by name.
+func New(patterns ...string) (*Renderer, error) {
 	tmpl := template.New("")
-	for i := range paths {
-		template.Must(tmpl.ParseGlob(paths[i]))
+	for _, pattern := range patterns {
+		if _, err := tmpl.ParseGlob(pattern); err != nil {
+			return nil, err
+		}
 	}
-	t := newTemplate(tmpl)
-	e.Renderer = t
+	return &Renderer{templates: tmpl}, nil
 }
 
-func newTemplate(templates *template.Template) echo.Renderer {
-	return &Template{
-		Templates: templates,
-	}
+// Render executes the template called name with data into w.
+func (r *Renderer) Render(w io.Writer, name string, data any, _ echo.Context) error {
+	return r.templates.ExecuteTemplate(w, name, data)
 }
