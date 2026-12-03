@@ -1,19 +1,15 @@
 // Package utils holds cross-cutting helpers shared by the rest of goSwitch:
-// config loading/validation, structured logging setup, and request parsing.
+// config loading/validation and structured logging setup.
 package utils
 
 import (
 	"fmt"
 	"log"
-	"log/slog"
-	"net/url"
 	"os"
 	"slices"
 	"strconv"
 
 	"encoding/json"
-
-	"github.com/labstack/echo/v4"
 )
 
 // supportedNeighborhoodPatterns must match the values grid.Grid.Switch understands
@@ -283,185 +279,4 @@ func BuildToggleSequenceFromRequest(neighborhood []int, availableToggleSequence 
 	}
 
 	return togglesequence
-}
-
-func valuesToJSONMap(values url.Values) map[string]interface{} {
-	jsonMap := make(map[string]interface{})
-
-	for k, v := range values {
-		if len(v) == 0 {
-			continue
-		}
-		jsonMap[k] = v
-	}
-
-	return jsonMap
-}
-
-// ProcessRequestForm reads the request's form fields. There is no failure mode: a
-// missing/empty field simply results in a missing key, handled by the Parse* helpers.
-func ProcessRequestForm(c echo.Context) map[string]interface{} {
-	form, _ := c.FormParams()
-	return valuesToJSONMap(form)
-}
-
-// ProcessRequestQuery reads the request's query string params. There is no failure
-// mode: a missing/empty field simply results in a missing key, handled by the Parse*
-// helpers.
-func ProcessRequestQuery(c echo.Context) map[string]interface{} {
-	return valuesToJSONMap(c.QueryParams())
-}
-
-// formValues safely extracts all values of a multi-value form/query field (e.g.
-// repeated checkboxes) produced by ProcessRequestForm / ProcessRequestQuery, without
-// panicking if the key is missing or holds an unexpected type (both reachable by
-// hitting the endpoints directly).
-func formValues(jsonMap map[string]interface{}, key string) ([]string, bool) {
-	raw, ok := jsonMap[key]
-	if !ok || raw == nil {
-		return nil, false
-	}
-
-	values, ok := raw.([]string)
-	if !ok {
-		return nil, false
-	}
-
-	return values, true
-}
-
-// firstFormValue safely extracts the first value of a single-value form/query field.
-func firstFormValue(jsonMap map[string]interface{}, key string) (string, bool) {
-	values, ok := formValues(jsonMap, key)
-	if !ok || len(values) == 0 {
-		return "", false
-	}
-
-	return values[0], true
-}
-
-// OKResp returns a fresh success response, the shape every Parse* helper expects to
-// start from.
-func OKResp() map[string]interface{} {
-	return map[string]interface{}{"Status": "SUCCESS", "Error": ""}
-}
-
-// fail marks resp as an error with msg, logs it (at the call site's own function name,
-// since these are client-input validation issues, not server faults), and returns msg.
-func fail(resp map[string]interface{}, msg string) string {
-	resp["Status"] = "ERROR"
-	resp["Error"] = msg
-	return msg
-}
-
-func ParseDim(jsonMap map[string]interface{}, resp map[string]interface{}) (int, map[string]interface{}) {
-	raw, ok := firstFormValue(jsonMap, "dim")
-	if !ok {
-		slog.Warn(fail(resp, "Params error: 'dim' key missing"), FuncAttrKey, Caller())
-		return -1, resp
-	}
-
-	dim, err := strconv.Atoi(raw)
-
-	if err != nil {
-		slog.Warn(fail(resp, "Params error: "+err.Error()), FuncAttrKey, Caller())
-		return -1, resp
-	}
-
-	if dim < 2 || dim > 5 {
-		slog.Warn(fail(resp, "Params error: dim ∈ [2, 5]"), FuncAttrKey, Caller())
-		return -1, resp
-	}
-
-	return dim, resp
-}
-
-// ParseNeighborhood parses the request's 'neighborhood' values and validates each one
-// is a member of availableToggleSequence (the server's configured, understood set of
-// patterns), with no duplicates -- otherwise BuildToggleSequenceFromRequest's checkbox
-// state and grid.NewGrid's actual board could silently diverge, or an unrecognized
-// value could make the resulting board permanently unswitchable.
-func ParseNeighborhood(jsonMap map[string]interface{}, resp map[string]interface{}, availableToggleSequence []int) ([]int, map[string]interface{}) {
-	values, ok := formValues(jsonMap, "neighborhood")
-	if !ok {
-		slog.Warn(fail(resp, "Params error: 'neighborhood' key missing"), FuncAttrKey, Caller())
-		return make([]int, 0), resp
-	}
-
-	seen := make(map[int]bool, len(values))
-	var neighborhood = []int{}
-	for _, i := range values {
-		j, err := strconv.Atoi(i)
-		if err != nil {
-			slog.Warn(fail(resp, "Params error: "+err.Error()), FuncAttrKey, Caller())
-			return make([]int, 0), resp
-		}
-
-		if !slices.Contains(availableToggleSequence, j) {
-			slog.Warn(fail(resp, fmt.Sprintf("Params error: 'neighborhood' value %d is not a supported pattern", j)), FuncAttrKey, Caller())
-			return make([]int, 0), resp
-		}
-		if seen[j] {
-			slog.Warn(fail(resp, fmt.Sprintf("Params error: 'neighborhood' value %d is duplicated", j)), FuncAttrKey, Caller())
-			return make([]int, 0), resp
-		}
-		seen[j] = true
-
-		neighborhood = append(neighborhood, j)
-	}
-
-	if len(neighborhood) == 0 {
-		slog.Warn(fail(resp, "Params error: 'neighborhood' value is empty"), FuncAttrKey, Caller())
-		return make([]int, 0), resp
-	}
-
-	return neighborhood, resp
-}
-
-func ParseCheat(jsonMap map[string]interface{}, resp map[string]interface{}) (bool, map[string]interface{}) {
-	cheat := false
-	if raw, ok := firstFormValue(jsonMap, "cheat"); ok {
-		cheatInt, err := strconv.Atoi(raw)
-		if err != nil {
-			slog.Warn(fail(resp, "Params error: "+err.Error()), FuncAttrKey, Caller())
-			return cheat, resp
-		}
-		cheat = cheatInt != 0
-	}
-
-	return cheat, resp
-}
-
-// parseIntField extracts and parses a single required int field. On failure it marks
-// resp as an error (via fail) and returns the failure message for the caller to log
-// itself -- callers must do their own slog.Warn(msg, FuncAttrKey, Caller()) rather than
-// this helper doing it, so Caller() still reports the real call site's function name.
-func parseIntField(jsonMap map[string]interface{}, resp map[string]interface{}, key string) (val int, failMsg string, ok bool) {
-	raw, found := firstFormValue(jsonMap, key)
-	if !found {
-		return 0, fail(resp, fmt.Sprintf("Params error: '%s' key missing", key)), false
-	}
-
-	val, err := strconv.Atoi(raw)
-	if err != nil {
-		return 0, fail(resp, "Params error: "+err.Error()), false
-	}
-
-	return val, "", true
-}
-
-func ParseRowCol(jsonMap map[string]interface{}, resp map[string]interface{}) (int, int, map[string]interface{}) {
-	row, msg, ok := parseIntField(jsonMap, resp, "row")
-	if !ok {
-		slog.Warn(msg, FuncAttrKey, Caller())
-		return -1, -1, resp
-	}
-
-	col, msg, ok := parseIntField(jsonMap, resp, "col")
-	if !ok {
-		slog.Warn(msg, FuncAttrKey, Caller())
-		return -1, -1, resp
-	}
-
-	return row, col, resp
 }

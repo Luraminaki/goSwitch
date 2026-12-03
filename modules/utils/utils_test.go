@@ -3,142 +3,12 @@ package utils
 import (
 	"bytes"
 	"encoding/json"
-	"net/http"
-	"net/http/httptest"
-	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
-
-	"github.com/labstack/echo/v4"
 )
-
-func freshResp() map[string]interface{} {
-	return map[string]interface{}{"Status": "SUCCESS", "Error": ""}
-}
-
-func TestParseDim(t *testing.T) {
-	tests := []struct {
-		name    string
-		jsonMap map[string]interface{}
-		wantErr bool
-		want    int
-	}{
-		{"valid", map[string]interface{}{"dim": []string{"3"}}, false, 3},
-		{"missing key", map[string]interface{}{}, true, -1},
-		{"not a string slice", map[string]interface{}{"dim": 3}, true, -1},
-		{"not a number", map[string]interface{}{"dim": []string{"abc"}}, true, -1},
-		{"below range", map[string]interface{}{"dim": []string{"1"}}, true, -1},
-		{"above range", map[string]interface{}{"dim": []string{"6"}}, true, -1},
-		{"overflow (strconv.ErrRange)", map[string]interface{}{"dim": []string{"99999999999999999999"}}, true, -1},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got, resp := ParseDim(tt.jsonMap, freshResp())
-			if got != tt.want {
-				t.Errorf("ParseDim() = %d, want %d", got, tt.want)
-			}
-			isErr := resp["Status"] == "ERROR"
-			if isErr != tt.wantErr {
-				t.Errorf("ParseDim() error status = %v, want error = %v (resp=%v)", isErr, tt.wantErr, resp)
-			}
-		})
-	}
-}
-
-func TestParseNeighborhood(t *testing.T) {
-	available := []int{0, 4, 8}
-
-	tests := []struct {
-		name    string
-		jsonMap map[string]interface{}
-		wantErr bool
-		want    []int
-	}{
-		{"valid single", map[string]interface{}{"neighborhood": []string{"4"}}, false, []int{4}},
-		{"valid multiple", map[string]interface{}{"neighborhood": []string{"0", "8"}}, false, []int{0, 8}},
-		{"missing key", map[string]interface{}{}, true, []int{}},
-		{"nil value", map[string]interface{}{"neighborhood": nil}, true, []int{}},
-		{"not a number", map[string]interface{}{"neighborhood": []string{"x"}}, true, []int{}},
-		{"empty slice", map[string]interface{}{"neighborhood": []string{}}, true, []int{}},
-		{"unsupported value", map[string]interface{}{"neighborhood": []string{"99"}}, true, []int{}},
-		{"duplicate value", map[string]interface{}{"neighborhood": []string{"4", "4"}}, true, []int{}},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got, resp := ParseNeighborhood(tt.jsonMap, freshResp(), available)
-			if !slices.Equal(got, tt.want) {
-				t.Errorf("ParseNeighborhood() = %v, want %v", got, tt.want)
-			}
-			isErr := resp["Status"] == "ERROR"
-			if isErr != tt.wantErr {
-				t.Errorf("ParseNeighborhood() error status = %v, want error = %v (resp=%v)", isErr, tt.wantErr, resp)
-			}
-		})
-	}
-}
-
-func TestParseCheat(t *testing.T) {
-	tests := []struct {
-		name    string
-		jsonMap map[string]interface{}
-		wantErr bool
-		want    bool
-	}{
-		{"absent defaults false", map[string]interface{}{}, false, false},
-		{"1 is true", map[string]interface{}{"cheat": []string{"1"}}, false, true},
-		{"0 is false", map[string]interface{}{"cheat": []string{"0"}}, false, false},
-		{"invalid", map[string]interface{}{"cheat": []string{"x"}}, true, false},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got, resp := ParseCheat(tt.jsonMap, freshResp())
-			if got != tt.want {
-				t.Errorf("ParseCheat() = %v, want %v", got, tt.want)
-			}
-			isErr := resp["Status"] == "ERROR"
-			if isErr != tt.wantErr {
-				t.Errorf("ParseCheat() error status = %v, want error = %v (resp=%v)", isErr, tt.wantErr, resp)
-			}
-		})
-	}
-}
-
-func TestParseRowCol(t *testing.T) {
-	tests := []struct {
-		name    string
-		jsonMap map[string]interface{}
-		wantErr bool
-		wantRow int
-		wantCol int
-	}{
-		{"valid", map[string]interface{}{"row": []string{"1"}, "col": []string{"2"}}, false, 1, 2},
-		{"missing row", map[string]interface{}{"col": []string{"2"}}, true, -1, -1},
-		{"missing col", map[string]interface{}{"row": []string{"1"}}, true, -1, -1},
-		{"invalid row", map[string]interface{}{"row": []string{"x"}, "col": []string{"2"}}, true, -1, -1},
-		{"invalid col", map[string]interface{}{"row": []string{"1"}, "col": []string{"x"}}, true, -1, -1},
-		{"no params at all (regression: used to panic)", map[string]interface{}{}, true, -1, -1},
-		{"row overflow (strconv.ErrRange)", map[string]interface{}{"row": []string{"99999999999999999999"}, "col": []string{"2"}}, true, -1, -1},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			row, col, resp := ParseRowCol(tt.jsonMap, freshResp())
-			if row != tt.wantRow || col != tt.wantCol {
-				t.Errorf("ParseRowCol() = (%d, %d), want (%d, %d)", row, col, tt.wantRow, tt.wantCol)
-			}
-			isErr := resp["Status"] == "ERROR"
-			if isErr != tt.wantErr {
-				t.Errorf("ParseRowCol() error status = %v, want error = %v (resp=%v)", isErr, tt.wantErr, resp)
-			}
-		})
-	}
-}
 
 func TestBuildNeighborhoodFromConfig(t *testing.T) {
 	config := &Config{
@@ -201,32 +71,6 @@ func TestBuildToggleSequenceFromRequestSilentlyDropsUnknownValues(t *testing.T) 
 		if got[i] != want[i] {
 			t.Errorf("BuildToggleSequenceFromRequest() = %v, want %v", got, want)
 		}
-	}
-}
-
-func TestProcessRequestFormAndQuery(t *testing.T) {
-	e := echo.New()
-
-	form := url.Values{}
-	form.Set("dim", "3")
-	req := httptest.NewRequest(http.MethodPost, "/reset", strings.NewReader(form.Encode()))
-	req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationForm)
-	c := e.NewContext(req, httptest.NewRecorder())
-
-	jsonMap := ProcessRequestForm(c)
-	if v, ok := firstFormValue(jsonMap, "dim"); !ok || v != "3" {
-		t.Errorf("ProcessRequestForm() dim = %v, %v, want \"3\", true", v, ok)
-	}
-
-	req2 := httptest.NewRequest(http.MethodPost, "/switch?row=1&col=2", nil)
-	c2 := e.NewContext(req2, httptest.NewRecorder())
-
-	jsonMap2 := ProcessRequestQuery(c2)
-	if v, ok := firstFormValue(jsonMap2, "row"); !ok || v != "1" {
-		t.Errorf("ProcessRequestQuery() row = %v, %v, want \"1\", true", v, ok)
-	}
-	if v, ok := firstFormValue(jsonMap2, "col"); !ok || v != "2" {
-		t.Errorf("ProcessRequestQuery() col = %v, %v, want \"2\", true", v, ok)
 	}
 }
 

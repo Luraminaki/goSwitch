@@ -20,12 +20,18 @@ const (
 	headerHXRefresh = "HX-Refresh"
 )
 
-// Client-facing error messages, shared with the tests that assert them.
+// pageResponse statuses: whether the request that produced the page succeeded.
 const (
-	errNothingToRevert   = "Not allowed: Nothing to revert to"
-	errSwitchOutOfBounds = "Params error: row/col out of bounds for the current board"
-	// errDegenerateBoard is formatted with the pattern list and the board size twice.
-	errDegenerateBoard = "Params error: pattern %v on a %dx%d board flips every square at once, so no puzzle can be dealt; pick another size or pattern"
+	statusSuccess = "SUCCESS"
+	statusError   = "ERROR"
+)
+
+// Client-facing error texts, shared with the tests that assert them.
+const (
+	// errNothingToRevert answers an undo with no move left to undo.
+	errNothingToRevert = "Not allowed: Nothing to revert to"
+	// paramsErrorPrefix opens every message about an invalid request field.
+	paramsErrorPrefix = "Params error: "
 )
 
 // configView adapts a session's live game settings plus the app-wide list of
@@ -69,14 +75,14 @@ type pageState struct {
 	Response pageResponse
 }
 
-// responseFromMap converts a utils.Parse*-style {"Status":..., "Error":...} map (the
-// shape those functions' existing signatures require) into a typed pageResponse. The
-// type assertions default to the zero value on a mismatch rather than panicking, but in
-// practice every Parse* call site only ever stores plain strings in these two keys.
-func responseFromMap(resp map[string]interface{}) pageResponse {
-	status, _ := resp["Status"].(string)
-	errMsg, _ := resp["Error"].(string)
-	return pageResponse{Status: status, Error: errMsg}
+// okResponse is the response of a request that succeeded.
+func okResponse() pageResponse {
+	return pageResponse{Status: statusSuccess}
+}
+
+// paramsError is the response of a request with an invalid field, described by err.
+func paramsError(err error) pageResponse {
+	return pageResponse{Status: statusError, Error: paramsErrorPrefix + err.Error()}
 }
 
 // baseState holds the fields every rendered page needs regardless of whether a client
@@ -102,7 +108,7 @@ func (wx *WebAppX) gameState(sess *session.Session, expired bool) pageState {
 	state.Solution = sess.Game.GetPossibleSolution()
 	state.Moves = sess.Game.GetPreviousMoves()
 	state.Win = sess.Game.CheckWin()
-	state.Response = pageResponse{Status: "SUCCESS", Error: ""}
+	state.Response = okResponse()
 	state.Waiting = false
 	state.Expired = expired
 
@@ -147,12 +153,12 @@ func (wx *WebAppX) render(c echo.Context, state pageState) error {
 	}
 }
 
-// renderSession locks sess, snapshots its state (with Response set from resp), renders
-// and unlocks.
-func (wx *WebAppX) renderSession(c echo.Context, sess *session.Session, expired bool, resp map[string]interface{}) error {
+// renderSession locks sess, snapshots its state with resp as the Response, unlocks
+// and renders.
+func (wx *WebAppX) renderSession(c echo.Context, sess *session.Session, expired bool, resp pageResponse) error {
 	sess.Lock()
 	state := wx.gameState(sess, expired)
-	state.Response = responseFromMap(resp)
+	state.Response = resp
 	sess.Unlock()
 
 	return wx.render(c, state)
@@ -184,48 +190,31 @@ func (wx *WebAppX) Reset(c echo.Context) error {
 		return err
 	}
 
-	jsonMap := utils.ProcessRequestForm(c)
-	resp := utils.OKResp()
-
+	form, err := c.FormParams()
+	if err != nil {
+		return wx.rejectParams(c, sess, expired, err)
+	}
 	if debugEnabled() {
-		slog.Debug(fmt.Sprintf("Data received: %v", jsonMap), utils.FuncAttrKey, utils.Caller())
+		slog.Debug(fmt.Sprintf("Data received: %v", form), utils.FuncAttrKey, utils.Caller())
 	}
-
-	dim, resp := utils.ParseDim(jsonMap, resp)
-	if resp["Status"] == "ERROR" {
-		return wx.renderSession(c, sess, expired, resp)
-	}
-
-	neighborhood, resp := utils.ParseNeighborhood(jsonMap, resp, wx.Config.AvailableToggleSequence)
-	if resp["Status"] == "ERROR" {
-		return wx.renderSession(c, sess, expired, resp)
-	}
-
-	if grid.Degenerate(dim, neighborhood) {
-		msg := fmt.Sprintf(errDegenerateBoard, neighborhood, dim, dim)
-		slog.Warn(msg, utils.FuncAttrKey, utils.Caller())
-		return wx.renderSession(c, sess, expired, map[string]interface{}{"Status": "ERROR", "Error": msg})
-	}
-
-	cheat, resp := utils.ParseCheat(jsonMap, resp)
-	if resp["Status"] == "ERROR" {
-		return wx.renderSession(c, sess, expired, resp)
+	settings, err := parseReset(form, wx.Config.AvailableToggleSequence)
+	if err != nil {
+		return wx.rejectParams(c, sess, expired, err)
 	}
 
 	sess.Lock()
 
-	sess.Dim = dim
-	sess.ToggleSequence = utils.BuildToggleSequenceFromRequest(neighborhood, wx.Config.AvailableToggleSequence)
-	sess.Cheat = cheat
+	sess.Dim = settings.dim
+	sess.ToggleSequence = utils.BuildToggleSequenceFromRequest(settings.neighborhood, wx.Config.AvailableToggleSequence)
+	sess.Cheat = settings.cheat
 
-	sess.Game = grid.NewGrid(dim, neighborhood)
+	sess.Game = grid.NewGrid(settings.dim, settings.neighborhood)
 	if debugEnabled() {
 		slog.Debug(fmt.Sprintf("Possible solution: %v", sess.Game.GetPossibleSolution()), utils.FuncAttrKey, utils.Caller())
 		sess.Game.PrettyPrintGrid()
 	}
 
 	state := wx.gameState(sess, expired)
-	state.Response = responseFromMap(resp)
 	sess.Unlock()
 
 	return wx.render(c, state)
@@ -244,7 +233,7 @@ func (wx *WebAppX) RevertMove(c echo.Context) error {
 		slog.Info(errNothingToRevert, utils.FuncAttrKey, utils.Caller())
 
 		state := wx.gameState(sess, expired)
-		state.Response = pageResponse{Status: "ERROR", Error: errNothingToRevert}
+		state.Response = pageResponse{Status: statusError, Error: errNothingToRevert}
 		sess.Unlock()
 
 		return wx.render(c, state)
@@ -272,30 +261,24 @@ func (wx *WebAppX) Switch(c echo.Context) error {
 		return err
 	}
 
-	jsonMap := utils.ProcessRequestQuery(c)
-	resp := utils.OKResp()
-
+	query := c.QueryParams()
 	if debugEnabled() {
-		slog.Debug(fmt.Sprintf("Data received: %v", jsonMap), utils.FuncAttrKey, utils.Caller())
+		slog.Debug(fmt.Sprintf("Data received: %v", query), utils.FuncAttrKey, utils.Caller())
 	}
-
-	row, col, resp := utils.ParseRowCol(jsonMap, resp)
-	if resp["Status"] == "ERROR" {
-		return wx.renderSession(c, sess, expired, resp)
+	row, col, err := parseRowCol(query)
+	if err != nil {
+		return wx.rejectParams(c, sess, expired, err)
 	}
 
 	sess.Lock()
 
-	// Bounds-checked here (rather than in ParseRowCol) since the valid range depends
+	// Bounds-checked here (rather than in parseRowCol) since the valid range depends
 	// on this session's current board size, which isn't known/lockable until now.
 	if row < 0 || row >= sess.Game.Dim || col < 0 || col >= sess.Game.Dim {
-		resp["Status"] = "ERROR"
-		resp["Error"] = errSwitchOutOfBounds
-
-		slog.Warn(errSwitchOutOfBounds, utils.FuncAttrKey, utils.Caller())
+		slog.Warn(errSwitchOutOfBounds.Error(), utils.FuncAttrKey, utils.Caller())
 
 		state := wx.gameState(sess, expired)
-		state.Response = responseFromMap(resp)
+		state.Response = paramsError(errSwitchOutOfBounds)
 		sess.Unlock()
 
 		return wx.render(c, state)
@@ -318,4 +301,11 @@ func (wx *WebAppX) Switch(c echo.Context) error {
 	sess.Unlock()
 
 	return wx.render(c, state)
+}
+
+// rejectParams logs a request field error and answers with the unchanged game and the
+// error.
+func (wx *WebAppX) rejectParams(c echo.Context, sess *session.Session, expired bool, err error) error {
+	slog.Warn(paramsErrorPrefix+err.Error(), utils.FuncAttrKey, utils.Caller())
+	return wx.renderSession(c, sess, expired, paramsError(err))
 }

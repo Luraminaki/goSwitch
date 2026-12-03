@@ -20,7 +20,7 @@ func TestRealTemplatesRender(t *testing.T) {
 	game.Moves = []int{0}
 	game.Win = true
 	game.Expired = true
-	game.Response = pageResponse{Status: "ERROR", Error: errNothingToRevert}
+	game.Response = pageResponse{Status: statusError, Error: errNothingToRevert}
 
 	waiting := base
 	waiting.Waiting = true

@@ -75,7 +75,7 @@ func TestSwitchOutOfBoundsLeavesGameUnchanged(t *testing.T) {
 
 	for _, target := range []string{"/switch?row=3&col=0", "/switch?row=0&col=-1"} {
 		res := app.post(t, client, target, nil)
-		mustContain(t, target, res.body, errSwitchOutOfBounds)
+		mustContain(t, target, res.body, errSwitchOutOfBounds.Error())
 		mustContain(t, target, res.body, historyEmpty)
 		if got, want := boardOf(t, res.body), boardOf(t, before.body); got != want {
 			t.Fatalf("%s changed the board:\n got %s\nwant %s", target, got, want)
