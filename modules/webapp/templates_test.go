@@ -3,6 +3,8 @@ package webapp
 import (
 	"bytes"
 	"testing"
+
+	grid "goSwitch/modules/grid"
 )
 
 // TestRealTemplatesRender renders the real webui templates with real pageState values
@@ -14,7 +16,7 @@ func TestRealTemplatesRender(t *testing.T) {
 	base := app.wx.baseState()
 
 	game := base
-	game.Config = configView{Dim: 2, Cheat: true, ToggleSequence: []bool{true, false, true}, AvailableToggleSequence: []int{0, 4, 8}}
+	game.Config = configView{Dim: 2, Cheat: true, ToggleSequence: []bool{true, false, true}, AvailableToggleSequence: grid.SupportedPatterns}
 	game.Board = [][]int{{1, 1}, {1, 1}}
 	game.Solution = []int{0, 3}
 	game.Moves = []int{0}

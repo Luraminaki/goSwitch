@@ -82,14 +82,14 @@ func parseReset(values url.Values, available []int) (resetSettings, error) {
 	return resetSettings{dim: dim, neighborhood: neighborhood, cheat: cheat}, nil
 }
 
-// parseDim reads the board size, which must lie in [2, 5].
+// parseDim reads the board size, which must lie in [grid.MinDim, grid.MaxDim].
 func parseDim(values url.Values) (int, error) {
 	dim, err := parseIntField(values, fieldDim)
 	if err != nil {
 		return 0, err
 	}
-	if dim < 2 || dim > 5 {
-		return 0, errors.New("dim ∈ [2, 5]")
+	if dim < grid.MinDim || dim > grid.MaxDim {
+		return 0, fmt.Errorf("dim ∈ [%d, %d]", grid.MinDim, grid.MaxDim)
 	}
 	return dim, nil
 }

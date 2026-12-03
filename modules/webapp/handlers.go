@@ -199,8 +199,8 @@ func (wx *WebAppX) Reset(c echo.Context) error {
 		sess.Cheat = settings.cheat
 		sess.Game = grid.NewGrid(settings.dim, settings.neighborhood)
 		if debugEnabled() {
-			slog.Debug(fmt.Sprintf("Possible solution: %v", sess.Game.GetPossibleSolution()), utils.FuncAttrKey, utils.Caller())
-			sess.Game.PrettyPrintGrid()
+			slog.Debug(fmt.Sprintf("Possible solution: %v\nGame Layout:\n%s", sess.Game.GetPossibleSolution(), sess.Game),
+				utils.FuncAttrKey, utils.Caller())
 		}
 		return okResponse()
 	}))
@@ -265,6 +265,5 @@ func debugMoves(game *grid.Grid) {
 	if !debugEnabled() {
 		return
 	}
-	slog.Debug(fmt.Sprintf("Move History: %v", game.GetPreviousMoves()), utils.FuncAttrKey, utils.Caller())
-	game.PrettyPrintGrid()
+	slog.Debug(fmt.Sprintf("Move History: %v\nGame Layout:\n%s", game.GetPreviousMoves(), game), utils.FuncAttrKey, utils.Caller())
 }

@@ -4,13 +4,12 @@ import (
 	"net/url"
 	"slices"
 	"testing"
+
+	grid "goSwitch/modules/grid"
 )
 
 // overflowInt is a number strconv.Atoi rejects with strconv.ErrRange.
 const overflowInt = "99999999999999999999"
-
-// availablePatterns is the pattern list the server is configured with in these tests.
-var availablePatterns = []int{0, 4, 8}
 
 // checkErr fails the test unless err's text is want, where "" means no error.
 func checkErr(t *testing.T, call string, err error, want string) {
@@ -67,7 +66,7 @@ func TestParseNeighborhood(t *testing.T) {
 		{"duplicated", url.Values{fieldNeighborhood: {"4", "4"}}, nil, "'neighborhood' value 4 is duplicated"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := parseNeighborhood(tc.values, availablePatterns)
+			got, err := parseNeighborhood(tc.values, grid.SupportedPatterns)
 			checkErr(t, "parseNeighborhood()", err, tc.wantErr)
 			if !slices.Equal(got, tc.want) {
 				t.Errorf("parseNeighborhood() = %v, want %v", got, tc.want)
@@ -125,16 +124,16 @@ func TestParseRowCol(t *testing.T) {
 // TestParseReset checks /reset's fields are read in order and that a board no puzzle
 // can be dealt on is refused.
 func TestParseReset(t *testing.T) {
-	got, err := parseReset(url.Values{fieldDim: {"4"}, fieldNeighborhood: {"0", "4"}, fieldCheat: {"1"}}, availablePatterns)
+	got, err := parseReset(url.Values{fieldDim: {"4"}, fieldNeighborhood: {"0", "4"}, fieldCheat: {"1"}}, grid.SupportedPatterns)
 	checkErr(t, "parseReset()", err, "")
 	if got.dim != 4 || !slices.Equal(got.neighborhood, []int{0, 4}) || !got.cheat {
 		t.Errorf("parseReset() = %+v, want {dim:4 neighborhood:[0 4] cheat:true}", got)
 	}
 
-	_, err = parseReset(url.Values{fieldDim: {"2"}, fieldNeighborhood: {"0", "4", "8"}}, availablePatterns)
+	_, err = parseReset(url.Values{fieldDim: {"2"}, fieldNeighborhood: {"0", "4", "8"}}, grid.SupportedPatterns)
 	checkErr(t, "parseReset() on a degenerate board", err,
 		"pattern [0 4 8] on a 2x2 board flips every square at once, so no puzzle can be dealt; pick another size or pattern")
 
-	_, err = parseReset(url.Values{fieldDim: {"3"}}, availablePatterns)
+	_, err = parseReset(url.Values{fieldDim: {"3"}}, grid.SupportedPatterns)
 	checkErr(t, "parseReset() without a neighborhood", err, "'neighborhood' key missing")
 }

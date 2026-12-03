@@ -24,7 +24,11 @@ func newTestRand() *rand.Rand {
 }
 
 // allNeighborhoods lists every non-empty combination of the supported patterns.
-var allNeighborhoods = [][]int{{0}, {4}, {8}, {0, 4}, {0, 8}, {4, 8}, {0, 4, 8}}
+var allNeighborhoods = [][]int{
+	{PatternSelf}, {PatternOrthogonal}, {PatternDiagonal},
+	{PatternSelf, PatternOrthogonal}, {PatternSelf, PatternDiagonal}, {PatternOrthogonal, PatternDiagonal},
+	SupportedPatterns,
+}
 
 // TestNewGridBoardsAreSolvable is a regression test for unwinnable boards: every board
 // dealt for a non-degenerate pair must be unsolved, well-formed, and solved by its own
@@ -75,8 +79,8 @@ func assertSolvableBoard(t *testing.T, g *Grid, dim int, neighborhood []int) {
 // TestNewGridIsReproducibleFromItsSource checks dealing depends only on the random
 // source, which is what lets the tests above be deterministic.
 func TestNewGridIsReproducibleFromItsSource(t *testing.T) {
-	first := newGrid(4, []int{0, 4}, newTestRand())
-	second := newGrid(4, []int{0, 4}, newTestRand())
+	first := newGrid(4, []int{PatternSelf, PatternOrthogonal}, newTestRand())
+	second := newGrid(4, []int{PatternSelf, PatternOrthogonal}, newTestRand())
 
 	if !slices.Equal(first.grid, second.grid) || !slices.Equal(first.solution, second.solution) {
 		t.Fatalf("same seed dealt different boards: %v / %v vs %v / %v", first.grid, first.solution, second.grid, second.solution)
@@ -108,9 +112,9 @@ func TestSwitchAtCorner(t *testing.T) {
 		neighborhood []int
 		want         []int
 	}{
-		{"self", []int{0}, []int{1, 0, 0, 0, 0, 0, 0, 0, 0}},
-		{"orthogonal", []int{4}, []int{0, 1, 0, 1, 0, 0, 0, 0, 0}},
-		{"diagonal", []int{8}, []int{0, 0, 0, 0, 1, 0, 0, 0, 0}},
+		{"self", []int{PatternSelf}, []int{1, 0, 0, 0, 0, 0, 0, 0, 0}},
+		{"orthogonal", []int{PatternOrthogonal}, []int{0, 1, 0, 1, 0, 0, 0, 0, 0}},
+		{"diagonal", []int{PatternDiagonal}, []int{0, 0, 0, 0, 1, 0, 0, 0, 0}},
 	}
 
 	for _, tt := range tests {
@@ -130,19 +134,19 @@ func TestNewGridNeverHangsOnDegenerateNeighborhood(t *testing.T) {
 	done := make(chan struct{})
 
 	go func() {
-		NewGrid(2, []int{0, 4, 8})
+		NewGrid(2, SupportedPatterns)
 		close(done)
 	}()
 
 	select {
 	case <-done:
 	case <-time.After(watchdog):
-		t.Fatal("NewGrid hung on a degenerate (dim=2, neighborhood={0,4,8}) configuration")
+		t.Fatal("NewGrid hung on a degenerate (dim=2, every pattern) configuration")
 	}
 }
 
 func TestSwitchSelfNeighborhood(t *testing.T) {
-	g := &Grid{Dim: 3, neighborhood: []int{0}, grid: make([]int, 9)}
+	g := &Grid{Dim: 3, neighborhood: []int{PatternSelf}, grid: make([]int, 9)}
 
 	g.Switch(4) // center of a 3x3 grid
 
@@ -151,7 +155,7 @@ func TestSwitchSelfNeighborhood(t *testing.T) {
 }
 
 func TestSwitchPlusNeighborhood(t *testing.T) {
-	g := &Grid{Dim: 3, neighborhood: []int{4}, grid: make([]int, 9)}
+	g := &Grid{Dim: 3, neighborhood: []int{PatternOrthogonal}, grid: make([]int, 9)}
 
 	g.Switch(4) // center: flips its 4 orthogonal neighbors, not itself
 
@@ -160,7 +164,7 @@ func TestSwitchPlusNeighborhood(t *testing.T) {
 }
 
 func TestSwitchDiagonalNeighborhood(t *testing.T) {
-	g := &Grid{Dim: 3, neighborhood: []int{8}, grid: make([]int, 9)}
+	g := &Grid{Dim: 3, neighborhood: []int{PatternDiagonal}, grid: make([]int, 9)}
 
 	g.Switch(4) // center: flips its 4 diagonal neighbors, not itself
 
@@ -169,7 +173,7 @@ func TestSwitchDiagonalNeighborhood(t *testing.T) {
 }
 
 func TestSwitchCombinedNeighborhoods(t *testing.T) {
-	g := &Grid{Dim: 3, neighborhood: []int{0, 4, 8}, grid: make([]int, 9)}
+	g := &Grid{Dim: 3, neighborhood: SupportedPatterns, grid: make([]int, 9)}
 
 	g.Switch(4) // self + orthogonal + diagonal covers every cell of a 3x3 grid
 
@@ -179,7 +183,7 @@ func TestSwitchCombinedNeighborhoods(t *testing.T) {
 
 func TestSwitchOutOfBoundsIsNoOp(t *testing.T) {
 	for _, pos := range []int{-1, -100, 9, 100} {
-		g := &Grid{Dim: 3, neighborhood: []int{0, 4, 8}, grid: make([]int, 9)}
+		g := &Grid{Dim: 3, neighborhood: SupportedPatterns, grid: make([]int, 9)}
 
 		g.Switch(pos)
 
@@ -320,7 +324,7 @@ func TestCheckWin(t *testing.T) {
 
 // TestNewGridDimEdgeCases documents NewGrid's behavior at the edges of its exported
 // contract (dim=0, dim=1) -- none of these are reachable via the HTTP API, since
-// utils.ParseDim clamps to [2,5], but NewGrid itself has no such guard, so this pins
+// the request parser only accepts [MinDim, MaxDim], but NewGrid itself has no such guard, so this pins
 // down the actual behavior for any other caller.
 func TestNewGridDimEdgeCases(t *testing.T) {
 	t.Run("dim=0 panics", func(t *testing.T) {
@@ -329,11 +333,11 @@ func TestNewGridDimEdgeCases(t *testing.T) {
 				t.Fatal("NewGrid(0, ...) did not panic (rand.IntN(0) is documented to)")
 			}
 		}()
-		NewGrid(0, []int{0})
+		NewGrid(0, []int{PatternSelf})
 	})
 
 	t.Run("dim=1 is tautologically always won", func(t *testing.T) {
-		g := NewGrid(1, []int{0})
+		g := NewGrid(1, []int{PatternSelf})
 		if !g.CheckWin() {
 			t.Fatal("dim=1's single cell should always satisfy CheckWin() (sum is always 0 or Dim*Dim)")
 		}
@@ -341,12 +345,12 @@ func TestNewGridDimEdgeCases(t *testing.T) {
 }
 
 // TestSwitchWithDuplicateOrUnknownNeighborhood documents Switch's actual behavior for
-// neighborhood values outside {0,4,8} or containing duplicates -- not reachable via the
-// HTTP API today (utils.ParseNeighborhood rejects both), but Switch itself has no
+// neighborhood values outside SupportedPatterns or containing duplicates -- not reachable via the
+// HTTP API today (the request parser rejects both), but Switch itself has no
 // validation of its own, so this pins down what a direct caller actually gets.
 func TestSwitchWithDuplicateOrUnknownNeighborhood(t *testing.T) {
 	t.Run("duplicate pattern cancels out to a no-op", func(t *testing.T) {
-		g := &Grid{Dim: 3, neighborhood: []int{4, 4}, grid: make([]int, 9)}
+		g := &Grid{Dim: 3, neighborhood: []int{PatternOrthogonal, PatternOrthogonal}, grid: make([]int, 9)}
 		g.Switch(4)
 		assertGrid(t, g, make([]int, 9)) // each orthogonal neighbor toggled twice = unchanged
 	})
@@ -376,9 +380,9 @@ func BenchmarkNewGrid(b *testing.B) {
 		dim          int
 		neighborhood []int
 	}{
-		{3, []int{0, 4}},
-		{5, []int{0, 4}},
-		{5, []int{0, 4, 8}},
+		{3, []int{PatternSelf, PatternOrthogonal}},
+		{5, []int{PatternSelf, PatternOrthogonal}},
+		{5, SupportedPatterns},
 	} {
 		b.Run(fmt.Sprintf("dim%d_%v", bc.dim, bc.neighborhood), func(b *testing.B) {
 			b.ReportAllocs()
@@ -390,9 +394,17 @@ func BenchmarkNewGrid(b *testing.B) {
 }
 
 func BenchmarkSwitch(b *testing.B) {
-	g := &Grid{Dim: 5, neighborhood: []int{0, 4, 8}, grid: make([]int, 25)}
+	g := &Grid{Dim: 5, neighborhood: SupportedPatterns, grid: make([]int, 25)}
 	b.ReportAllocs()
 	for b.Loop() {
 		g.Switch(12) // the center: every pattern flips its full neighborhood
+	}
+}
+
+// TestString checks the board renders row by row, squares separated by spaces.
+func TestString(t *testing.T) {
+	g := &Grid{Dim: 3, grid: []int{1, 0, 0, 0, 1, 0, 1, 1, 1}}
+	if got, want := g.String(), "1 0 0\n0 1 0\n1 1 1"; got != want {
+		t.Errorf("String() = %q, want %q", got, want)
 	}
 }

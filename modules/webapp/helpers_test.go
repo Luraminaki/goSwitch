@@ -15,6 +15,7 @@ import (
 
 	"github.com/labstack/echo/v4"
 
+	grid "goSwitch/modules/grid"
 	"goSwitch/modules/internal/fakeclock"
 	session "goSwitch/modules/session"
 	utils "goSwitch/modules/utils"
@@ -79,7 +80,7 @@ func validTestConfig(dir string) utils.Config {
 		Cheat:                           false,
 		Dim:                             3,
 		ToggleSequence:                  []bool{true, true, false},
-		AvailableToggleSequence:         []int{0, 4, 8},
+		AvailableToggleSequence:         grid.SupportedPatterns,
 		MaxSessions:                     testMaxSessions,
 		SessionTTLSeconds:               testTTLSeconds,
 		SessionIdleTimeoutSeconds:       testIdleSeconds,

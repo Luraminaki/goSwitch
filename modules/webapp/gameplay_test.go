@@ -187,22 +187,6 @@ func TestResetRejectsDegenerateBoard(t *testing.T) {
 	mustContain(t, "POST /reset", res.body, `id="config-size" value="3"`)
 }
 
-// TestValidateDefaultBoard checks a configured default with no dealable puzzle is
-// rejected at startup, naming the fields to change.
-func TestValidateDefaultBoard(t *testing.T) {
-	config := validTestConfig(t.TempDir())
-	if err := validateDefaultBoard(&config); err != nil {
-		t.Fatalf("validateDefaultBoard() on the valid fixture = %v, want nil", err)
-	}
-
-	config.Dim = 2
-	config.ToggleSequence = []bool{true, true, true}
-	err := validateDefaultBoard(&config)
-	if err == nil || !strings.Contains(err.Error(), "'Dim' 2 with 'ToggleSequence' patterns [0 4 8]") {
-		t.Fatalf("validateDefaultBoard() with Dim=2 and every pattern = %v, want the degenerate-board error", err)
-	}
-}
-
 // TestHTMXPostRendersGameFragment is a regression test: htmx swaps the response into
 // <body>, so an htmx request must get the game fragment, not a whole HTML document.
 func TestHTMXPostRendersGameFragment(t *testing.T) {

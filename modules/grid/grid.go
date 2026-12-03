@@ -4,13 +4,30 @@
 package grid
 
 import (
-	"fmt"
-	"log/slog"
 	"math/rand/v2"
 	"sort"
+	"strconv"
 	"strings"
+)
 
-	utils "goSwitch/modules/utils"
+// Neighborhood patterns: which squares around the switched one also flip.
+const (
+	// PatternSelf flips the switched square itself.
+	PatternSelf = 0
+	// PatternOrthogonal flips the up to four squares sharing a side with it.
+	PatternOrthogonal = 4
+	// PatternDiagonal flips the up to four squares sharing only a corner with it.
+	PatternDiagonal = 8
+)
+
+// SupportedPatterns lists every pattern Switch understands, for validating settings.
+var SupportedPatterns = []int{PatternSelf, PatternOrthogonal, PatternDiagonal}
+
+// MinDim and MaxDim bound the board sizes the game deals: below MinDim there is no
+// puzzle, above MaxDim the board no longer fits the page.
+const (
+	MinDim = 2
+	MaxDim = 5
 )
 
 type Grid struct {
@@ -117,8 +134,8 @@ func (g *Grid) checkOOB(x, y int) bool {
 	return (0 <= x && x < g.Dim) && (0 <= y && y < g.Dim)
 }
 
-// orthogonalOffsets and diagonalOffsets are the (dx, dy) pairs for the "4" (plus-shaped)
-// and "8" (diagonal) neighborhood patterns, relative to the switched cell.
+// orthogonalOffsets and diagonalOffsets are the (dx, dy) pairs PatternOrthogonal and
+// PatternDiagonal flip, relative to the switched square.
 var (
 	orthogonalOffsets = [][2]int{{1, 0}, {0, 1}, {-1, 0}, {0, -1}}
 	diagonalOffsets   = [][2]int{{1, 1}, {-1, -1}, {1, -1}, {-1, 1}}
@@ -145,11 +162,11 @@ func (g *Grid) Switch(pos int) {
 
 	for _, val := range g.neighborhood {
 		switch val {
-		case 0:
+		case PatternSelf:
 			g.grid[x+g.Dim*y] ^= 1
-		case 4:
+		case PatternOrthogonal:
 			g.flipOffsets(x, y, orthogonalOffsets)
-		case 8:
+		case PatternDiagonal:
 			g.flipOffsets(x, y, diagonalOffsets)
 		}
 	}
@@ -212,16 +229,20 @@ func (g *Grid) CheckWin() bool {
 	return sum == 0 || sum == g.Dim*g.Dim
 }
 
-func (g *Grid) PrettyPrintGrid() {
+// String renders the board one row per line, squares separated by spaces, for debug
+// logs.
+func (g *Grid) String() string {
 	var sb strings.Builder
-
-	sb.WriteString("Game Layout:\n")
-	for _, row := range g.GetGrid() {
-		for _, cell := range row {
-			fmt.Fprintf(&sb, "%d ", cell)
+	sb.Grow(2 * len(g.grid))
+	for pos, cell := range g.grid {
+		if pos > 0 {
+			sep := byte(' ')
+			if pos%g.Dim == 0 {
+				sep = '\n'
+			}
+			sb.WriteByte(sep)
 		}
-		sb.WriteString("\n")
+		sb.WriteString(strconv.Itoa(cell))
 	}
-
-	slog.Debug(sb.String(), utils.FuncAttrKey, utils.Caller())
+	return sb.String()
 }

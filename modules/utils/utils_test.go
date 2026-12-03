@@ -8,12 +8,14 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	grid "goSwitch/modules/grid"
 )
 
 func TestBuildNeighborhoodFromConfig(t *testing.T) {
 	config := &Config{
 		ToggleSequence:          []bool{true, false, true},
-		AvailableToggleSequence: []int{0, 4, 8},
+		AvailableToggleSequence: grid.SupportedPatterns,
 	}
 
 	got := BuildNeighborhoodFromConfig(config)
@@ -31,7 +33,7 @@ func TestBuildNeighborhoodFromConfig(t *testing.T) {
 func TestBuildNeighborhoodFromConfigShorterToggleSequence(t *testing.T) {
 	config := &Config{
 		ToggleSequence:          []bool{true}, // shorter than AvailableToggleSequence
-		AvailableToggleSequence: []int{0, 4, 8},
+		AvailableToggleSequence: grid.SupportedPatterns,
 	}
 
 	got := BuildNeighborhoodFromConfig(config)
@@ -42,7 +44,7 @@ func TestBuildNeighborhoodFromConfigShorterToggleSequence(t *testing.T) {
 }
 
 func TestBuildToggleSequenceFromRequest(t *testing.T) {
-	got := BuildToggleSequenceFromRequest([]int{0, 8}, []int{0, 4, 8})
+	got := BuildToggleSequenceFromRequest([]int{grid.PatternSelf, grid.PatternDiagonal}, grid.SupportedPatterns)
 	want := []bool{true, false, true}
 
 	if len(got) != len(want) {
@@ -61,7 +63,7 @@ func TestBuildToggleSequenceFromRequest(t *testing.T) {
 // since this function has no validation of its own (in production, ParseNeighborhood
 // already rejects such values before this is ever called).
 func TestBuildToggleSequenceFromRequestSilentlyDropsUnknownValues(t *testing.T) {
-	got := BuildToggleSequenceFromRequest([]int{0, 99}, []int{0, 4, 8})
+	got := BuildToggleSequenceFromRequest([]int{grid.PatternSelf, 99}, grid.SupportedPatterns)
 	want := []bool{true, false, false}
 
 	if len(got) != len(want) {
@@ -81,7 +83,7 @@ func validConfig() Config {
 		Port:                            "10000",
 		Dim:                             3,
 		ToggleSequence:                  []bool{true, true, false},
-		AvailableToggleSequence:         []int{0, 4, 8},
+		AvailableToggleSequence:         grid.SupportedPatterns,
 		MaxSessions:                     10,
 		SessionTTLSeconds:               1800,
 		SessionIdleTimeoutSeconds:       300,
@@ -140,6 +142,7 @@ func TestValidateConfigRejects(t *testing.T) {
 		{"empty available toggle sequence", func(c *Config) { c.AvailableToggleSequence = []int{} }, "AvailableToggleSequence"},
 		{"unsupported pattern", func(c *Config) { c.AvailableToggleSequence = []int{0, 4, 99} }, "AvailableToggleSequence"},
 		{"duplicate pattern", func(c *Config) { c.AvailableToggleSequence = []int{0, 0, 4} }, "AvailableToggleSequence"},
+		{"no puzzle at the default size", func(c *Config) { c.Dim = 2; c.ToggleSequence = []bool{true, true, true} }, "Dim"},
 		{"zero max sessions", func(c *Config) { c.MaxSessions = 0 }, "MaxSessions"},
 		{"zero ttl", func(c *Config) { c.SessionTTLSeconds = 0 }, "SessionTTLSeconds"},
 		{"zero idle timeout", func(c *Config) { c.SessionIdleTimeoutSeconds = 0 }, "SessionIdleTimeoutSeconds"},

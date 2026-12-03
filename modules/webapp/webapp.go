@@ -4,9 +4,7 @@ package webapp
 
 import (
 	"context"
-	"fmt"
 	"io"
-	"log"
 	"log/slog"
 	"net/http"
 	"sync/atomic"
@@ -16,7 +14,6 @@ import (
 	"github.com/labstack/echo/v4/middleware"
 	"golang.org/x/time/rate"
 
-	grid "goSwitch/modules/grid"
 	session "goSwitch/modules/session"
 	template "goSwitch/modules/template"
 	utils "goSwitch/modules/utils"
@@ -44,7 +41,7 @@ var securityHeaders = middleware.SecureConfig{
 
 // debugEnabled reports whether Debug-level logging is actually enabled, so callers can
 // skip building an expensive message (a Sprintf over a whole map/slice, or a full O(N^2)
-// PrettyPrintGrid string) when it would just be discarded. Deliberately doesn't call
+// board string) when it would just be discarded. Deliberately doesn't call
 // utils.Caller() itself -- that must stay called directly at each real log call site,
 // or its hardcoded stack-frame skip count would silently point at the wrong frame.
 func debugEnabled() bool {
@@ -80,9 +77,6 @@ type WebAppX struct {
 
 func NewWebApp(configPath string) *WebAppX {
 	config := utils.ParseJSONConfig(configPath)
-	if err := validateDefaultBoard(&config); err != nil {
-		log.Fatal("Error when validating config: ", err.Error())
-	}
 	logCloser := utils.SetupLogging(&config)
 
 	server := echo.New()
@@ -143,16 +137,4 @@ func (wx *WebAppX) RegisterRoutes() {
 	wx.Server.POST("/revert", wx.RevertMove)
 	wx.Server.GET("/wait", wx.Wait)
 	wx.Server.GET("/healthz", Healthz)
-}
-
-// validateDefaultBoard rejects a configured default (Dim, ToggleSequence) pair for which
-// no puzzle can be dealt (see grid.Degenerate). It lives here rather than in
-// utils.validateConfig because grid imports utils.
-func validateDefaultBoard(config *utils.Config) error {
-	neighborhood := utils.BuildNeighborhoodFromConfig(config)
-	if grid.Degenerate(config.Dim, neighborhood) {
-		return fmt.Errorf("'Dim' %d with 'ToggleSequence' patterns %v flips every square at once: no puzzle can be dealt",
-			config.Dim, neighborhood)
-	}
-	return nil
 }

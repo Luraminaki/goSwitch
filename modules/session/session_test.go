@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	grid "goSwitch/modules/grid"
 	"goSwitch/modules/internal/fakeclock"
 	utils "goSwitch/modules/utils"
 )
@@ -33,7 +34,7 @@ func testConfig(maxSessions int) *utils.Config {
 		Dim:                       testDim,
 		Cheat:                     false,
 		ToggleSequence:            []bool{true, false, true},
-		AvailableToggleSequence:   []int{0, 4, 8},
+		AvailableToggleSequence:   grid.SupportedPatterns,
 		MaxSessions:               maxSessions,
 		SessionTTLSeconds:         testTTLSeconds,
 		SessionIdleTimeoutSeconds: testIdleSeconds,

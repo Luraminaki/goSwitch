@@ -10,12 +10,9 @@ import (
 	"strconv"
 
 	"encoding/json"
-)
 
-// supportedNeighborhoodPatterns must match the values grid.Grid.Switch understands
-// (0: self, 4: orthogonal, 8: diagonal). Duplicated here rather than imported from the
-// grid package to avoid a circular dependency (grid already imports utils for logging).
-var supportedNeighborhoodPatterns = []int{0, 4, 8}
+	grid "goSwitch/modules/grid"
+)
 
 type Config struct {
 	Port                    string `json:"Port"`
@@ -154,14 +151,38 @@ func validatePort(config *Config) error {
 	return nil
 }
 
-// validateGame checks the default board settings and the pattern list.
+// validateGame checks the default board size, the pattern list and the default
+// neighborhood.
 func validateGame(config *Config) error {
-	if config.Dim < 2 || config.Dim > 5 {
-		return fmt.Errorf("'Dim' must be in [2, 5], got %d", config.Dim)
+	if config.Dim < grid.MinDim || config.Dim > grid.MaxDim {
+		return fmt.Errorf("'Dim' must be in [%d, %d], got %d", grid.MinDim, grid.MaxDim, config.Dim)
 	}
-	if len(config.AvailableToggleSequence) == 0 {
+	if err := validatePatterns(config.AvailableToggleSequence); err != nil {
+		return err
+	}
+	return validateDefaultNeighborhood(config)
+}
+
+// validatePatterns checks the available patterns are supported, listed once each.
+func validatePatterns(available []int) error {
+	if len(available) == 0 {
 		return fmt.Errorf("'AvailableToggleSequence' must not be empty")
 	}
+	for i, val := range available {
+		if !slices.Contains(grid.SupportedPatterns, val) {
+			return fmt.Errorf("'AvailableToggleSequence' value %d is not a supported pattern (must be one of %v)",
+				val, grid.SupportedPatterns)
+		}
+		if slices.Contains(available[:i], val) {
+			return fmt.Errorf("'AvailableToggleSequence' value %d is duplicated", val)
+		}
+	}
+	return nil
+}
+
+// validateDefaultNeighborhood checks ToggleSequence picks a default neighborhood from
+// AvailableToggleSequence on which a puzzle can be dealt at the default size.
+func validateDefaultNeighborhood(config *Config) error {
 	if len(config.ToggleSequence) != len(config.AvailableToggleSequence) {
 		return fmt.Errorf("'ToggleSequence' (len %d) must match 'AvailableToggleSequence' (len %d)",
 			len(config.ToggleSequence), len(config.AvailableToggleSequence))
@@ -170,17 +191,10 @@ func validateGame(config *Config) error {
 	if !slices.Contains(config.ToggleSequence, true) {
 		return fmt.Errorf("'ToggleSequence' must enable at least one pattern")
 	}
-
-	seenPatterns := make(map[int]bool, len(config.AvailableToggleSequence))
-	for _, val := range config.AvailableToggleSequence {
-		if !slices.Contains(supportedNeighborhoodPatterns, val) {
-			return fmt.Errorf("'AvailableToggleSequence' value %d is not a supported pattern (must be one of %v)",
-				val, supportedNeighborhoodPatterns)
-		}
-		if seenPatterns[val] {
-			return fmt.Errorf("'AvailableToggleSequence' value %d is duplicated", val)
-		}
-		seenPatterns[val] = true
+	neighborhood := BuildNeighborhoodFromConfig(config)
+	if grid.Degenerate(config.Dim, neighborhood) {
+		return fmt.Errorf("'Dim' %d with 'ToggleSequence' patterns %v flips every square at once: no puzzle can be dealt",
+			config.Dim, neighborhood)
 	}
 	return nil
 }
