@@ -21,12 +21,8 @@ import (
 	session "goSwitch/modules/session"
 )
 
-// These tests drive the real server over HTTP. They chdir to the repo root so the
-// app's relative webui/ template and asset paths resolve exactly as in production;
-// only config.json is replaced by a per-test temp file.
-
-// repoRoot is the repository root relative to this package's directory.
-const repoRoot = "../.."
+// These tests drive the real server over HTTP, from this package's directory: the
+// templates and assets are embedded, and config.json is a per-test temp file.
 
 const (
 	// testVersion is the version string test apps render in their badge.
@@ -125,7 +121,6 @@ func newTestApp(t *testing.T, override func(*config.Config)) *testApp {
 	t.Helper()
 
 	configPath := writeTestConfig(t, override)
-	t.Chdir(repoRoot)
 
 	wx, err := NewWebApp(configPath)
 	if err != nil {

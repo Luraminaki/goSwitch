@@ -19,6 +19,7 @@ import (
 	logging "goSwitch/modules/logging"
 	session "goSwitch/modules/session"
 	template "goSwitch/modules/template"
+	webui "goSwitch/webui"
 )
 
 // Server timeouts: ReadHeaderTimeout stops slow-header (Slowloris) clients from holding
@@ -32,6 +33,15 @@ const (
 // 'unsafe-inline' because the page carries no inline script or style: htmx's injected
 // indicator styles are turned off in webui/index.html's htmx-config meta tag.
 const contentSecurityPolicy = "default-src 'self'; base-uri 'none'; object-src 'none'; form-action 'self'; frame-ancestors 'none'"
+
+// staticFiles are the files of webui.FS served as is, each at "/" + its path.
+var staticFiles = []string{
+	"favicon.ico",
+	"assets/style.css",
+	"assets/help.css",
+	"assets/htmx.min.js",
+	"assets/sse.min.js",
+}
 
 // securityHeaders are sent on every response.
 var securityHeaders = middleware.SecureConfig{
@@ -87,7 +97,7 @@ func NewWebApp(configPath string) (*WebAppX, error) {
 	if err != nil {
 		return nil, fmt.Errorf("loading the config: %w", err)
 	}
-	renderer, err := template.New("webui/*.html")
+	renderer, err := template.New(webui.FS, "*.html")
 	if err != nil {
 		return nil, fmt.Errorf("loading the page templates: %w", err)
 	}
@@ -138,11 +148,9 @@ func newServer(cfg *config.Config, renderer echo.Renderer) *echo.Echo {
 			Burst: cfg.RateLimitBurst,
 		},
 	)))
-	server.File("/favicon.ico", "webui/favicon.ico")
-	server.File("/assets/style.css", "webui/assets/style.css")
-	server.File("/assets/help.css", "webui/assets/help.css")
-	server.File("/assets/htmx.min.js", "webui/assets/htmx.min.js")
-	server.File("/assets/sse.min.js", "webui/assets/sse.min.js")
+	for _, file := range staticFiles {
+		server.FileFS("/"+file, file, webui.FS)
+	}
 	server.Renderer = renderer
 
 	return server

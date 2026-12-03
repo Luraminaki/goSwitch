@@ -110,7 +110,7 @@ Or build a standalone executable:
 go build
 ```
 
-This produces `goSwitch` (or `goSwitch.exe` on Windows) in the current directory, runnable directly. Either way, the app reads [config.json](config.json) and the page templates and assets under `webui/` from the current working directory, and writes its rotating log under `./logs/` (the `LogFilePath` default, created if missing) -- so run it from the repository root, or ship `config.json` and `webui/` alongside the executable.
+This produces `goSwitch` (or `goSwitch.exe` on Windows) in the current directory, runnable directly. The page templates and assets under `webui/` are embedded in the executable, so it runs from any directory. Either way, the app reads [config.json](config.json) from the current working directory and writes its rotating log under `./logs/` (the `LogFilePath` default, relative to the working directory, created if missing) -- so run it from the repository root, or ship `config.json` alongside the executable.
 
 Once running, open [http://localhost:10000](http://localhost:10000) (or whatever `Port` you configured).
 

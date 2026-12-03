@@ -61,9 +61,10 @@ To compile an executable instead:
 go build
 ```
 
-The executable reads `config.json`, the templates and assets under `webui/` from its
-working directory, and writes its log to `LogFilePath` (`./logs/` by default) -- run it
-from the repository root, or ship `config.json` and `webui/` alongside it.
+The page templates and assets under `webui/` are embedded in the executable, so it runs
+from any directory. It reads `config.json` from its working directory and writes its log to
+`LogFilePath` (`./logs/` by default, relative to the working directory) -- run it from the
+repository root, or ship `config.json` alongside it.
 
 ## CONFIGURATION
 
@@ -176,8 +177,7 @@ goSwitch runs on [Render](https://render.com/) as a native Go web service, no Do
 
 1. New **Web Service** from this repository, runtime **Go**.
 2. **Build command:** `go build -o goSwitch .` -- **Start command:** `./goSwitch`. The service
-   starts from the repository root, so `config.json` and `webui/` are where the binary expects
-   them.
+   starts from the repository root, so `config.json` is where the binary expects it.
 3. **Environment:** `GOSWITCH_TRUST_PROXY_HEADERS=true` (Render's edge terminates TLS and sets
    `X-Forwarded-For`/`-Proto`); optionally `GOSWITCH_LOG_LEVEL`.
 4. **Health check path:** `/healthz`.

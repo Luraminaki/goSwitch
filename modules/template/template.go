@@ -5,6 +5,7 @@ package template
 import (
 	"html/template"
 	"io"
+	"io/fs"
 
 	"github.com/labstack/echo/v4"
 )
@@ -14,14 +15,12 @@ type Renderer struct {
 	templates *template.Template
 }
 
-// New parses every file matching each of patterns (filepath.Glob syntax) into one
+// New parses every file of fsys matching one of patterns (fs.Glob syntax) into one
 // template set, so templates can reference each other by name.
-func New(patterns ...string) (*Renderer, error) {
-	tmpl := template.New("")
-	for _, pattern := range patterns {
-		if _, err := tmpl.ParseGlob(pattern); err != nil {
-			return nil, err
-		}
+func New(fsys fs.FS, patterns ...string) (*Renderer, error) {
+	tmpl, err := template.ParseFS(fsys, patterns...)
+	if err != nil {
+		return nil, err
 	}
 	return &Renderer{templates: tmpl}, nil
 }
