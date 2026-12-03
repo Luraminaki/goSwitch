@@ -229,101 +229,105 @@ func TestProcessRequestFormAndQuery(t *testing.T) {
 	}
 }
 
-func TestValidateConfig(t *testing.T) {
-	base := func() Config {
-		return Config{
-			Port:                            "10000",
-			Dim:                             3,
-			ToggleSequence:                  []bool{true, true, false},
-			AvailableToggleSequence:         []int{0, 4, 8},
-			MaxSessions:                     10,
-			SessionTTLSeconds:               1800,
-			SessionIdleTimeoutSeconds:       300,
-			SessionWaitCheckIntervalSeconds: 2,
-			MaxWaitingConnections:           50,
-			LogFilePath:                     "./logs/goswitch.log",
-			LogMaxSizeMB:                    5,
-			LogMaxBackups:                   5,
-			LogLevel:                        "INFO",
-			RateLimitRequestsPerSecond:      5,
-			RateLimitBurst:                  10,
-		}
+// validConfig returns a configuration validateConfig accepts, for tests to break one
+// field at a time.
+func validConfig() Config {
+	return Config{
+		Port:                            "10000",
+		Dim:                             3,
+		ToggleSequence:                  []bool{true, true, false},
+		AvailableToggleSequence:         []int{0, 4, 8},
+		MaxSessions:                     10,
+		SessionTTLSeconds:               1800,
+		SessionIdleTimeoutSeconds:       300,
+		SessionWaitCheckIntervalSeconds: 2,
+		MaxWaitingConnections:           50,
+		LogFilePath:                     "./logs/goswitch.log",
+		LogMaxSizeMB:                    5,
+		LogMaxBackups:                   5,
+		LogLevel:                        "INFO",
+		RateLimitRequestsPerSecond:      5,
+		RateLimitBurst:                  10,
 	}
+}
 
-	if err := validateConfig(ref(base())); err != nil {
-		t.Fatalf("validateConfig() on a valid config returned an error: %v", err)
-	}
-
-	zeroPort := base()
-	zeroPort.Port = "0" // net.Listen's "pick any free port" convention -- must stay valid
-	if err := validateConfig(&zeroPort); err != nil {
-		t.Fatalf("validateConfig() rejected Port=\"0\", want it accepted: %v", err)
-	}
-
+func TestValidateConfigAccepts(t *testing.T) {
 	tests := []struct {
 		name   string
 		modify func(*Config)
 	}{
-		{"empty port", func(c *Config) { c.Port = "" }},
-		{"non-numeric port", func(c *Config) { c.Port = "abc" }},
-		{"negative port", func(c *Config) { c.Port = "-1" }},
-		{"port out of range", func(c *Config) { c.Port = "99999" }},
-		{"dim too small", func(c *Config) { c.Dim = 1 }},
-		{"dim too large", func(c *Config) { c.Dim = 6 }},
-		{"mismatched toggle sequence length", func(c *Config) { c.ToggleSequence = []bool{true} }},
-		{"no pattern enabled", func(c *Config) { c.ToggleSequence = []bool{false, false, false} }},
-		{"empty available toggle sequence", func(c *Config) { c.AvailableToggleSequence, c.ToggleSequence = []int{}, []bool{} }},
-		{"zero max sessions", func(c *Config) { c.MaxSessions = 0 }},
-		{"zero ttl", func(c *Config) { c.SessionTTLSeconds = 0 }},
-		{"idle timeout exceeds ttl", func(c *Config) { c.SessionIdleTimeoutSeconds = c.SessionTTLSeconds + 1 }},
-		{"zero idle timeout", func(c *Config) { c.SessionIdleTimeoutSeconds = 0 }},
-		{"zero wait check interval", func(c *Config) { c.SessionWaitCheckIntervalSeconds = 0 }},
-		{"zero max waiting connections", func(c *Config) { c.MaxWaitingConnections = 0 }},
-		{"unsupported available toggle sequence value", func(c *Config) { c.AvailableToggleSequence = []int{0, 4, 99} }},
-		{"duplicate available toggle sequence value", func(c *Config) { c.AvailableToggleSequence = []int{0, 0, 4} }},
-		{"empty log file path", func(c *Config) { c.LogFilePath = "" }},
-		{"zero log max size", func(c *Config) { c.LogMaxSizeMB = 0 }},
-		{"zero log max backups", func(c *Config) { c.LogMaxBackups = 0 }},
-		{"invalid log level", func(c *Config) { c.LogLevel = "VERBOSE" }},
-		{"zero rate limit", func(c *Config) { c.RateLimitRequestsPerSecond = 0 }},
-		{"zero rate limit burst", func(c *Config) { c.RateLimitBurst = 0 }},
+		{"the fixture as is", func(*Config) {}},
+		{"port 0 (OS-picked)", func(c *Config) { c.Port = "0" }},
+		{"port 65535", func(c *Config) { c.Port = "65535" }},
+		{"dim 2", func(c *Config) { c.Dim = 2 }},
+		{"dim 5", func(c *Config) { c.Dim = 5 }},
+		{"idle timeout equal to ttl", func(c *Config) { c.SessionIdleTimeoutSeconds = c.SessionTTLSeconds }},
+		{"log level WARNING", func(c *Config) { c.LogLevel = "WARNING" }},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			c := base()
+			c := validConfig()
 			tt.modify(&c)
-			if err := validateConfig(&c); err == nil {
-				t.Errorf("validateConfig() with %s did not return an error", tt.name)
+			if err := validateConfig(&c); err != nil {
+				t.Errorf("validateConfig() with %s = %v, want nil", tt.name, err)
+			}
+		})
+	}
+}
+
+// TestValidateConfigRejects checks every invalid value is rejected for the right
+// reason: the error must name the field at fault, not a later check it trips.
+func TestValidateConfigRejects(t *testing.T) {
+	tests := []struct {
+		name   string
+		modify func(*Config)
+		field  string
+	}{
+		{"empty port", func(c *Config) { c.Port = "" }, "Port"},
+		{"non-numeric port", func(c *Config) { c.Port = "abc" }, "Port"},
+		{"negative port", func(c *Config) { c.Port = "-1" }, "Port"},
+		{"port 65536", func(c *Config) { c.Port = "65536" }, "Port"},
+		{"dim 1", func(c *Config) { c.Dim = 1 }, "Dim"},
+		{"dim 6", func(c *Config) { c.Dim = 6 }, "Dim"},
+		{"mismatched toggle sequence length", func(c *Config) { c.ToggleSequence = []bool{true} }, "ToggleSequence"},
+		{"no pattern enabled", func(c *Config) { c.ToggleSequence = []bool{false, false, false} }, "ToggleSequence"},
+		{"empty available toggle sequence", func(c *Config) { c.AvailableToggleSequence = []int{} }, "AvailableToggleSequence"},
+		{"unsupported pattern", func(c *Config) { c.AvailableToggleSequence = []int{0, 4, 99} }, "AvailableToggleSequence"},
+		{"duplicate pattern", func(c *Config) { c.AvailableToggleSequence = []int{0, 0, 4} }, "AvailableToggleSequence"},
+		{"zero max sessions", func(c *Config) { c.MaxSessions = 0 }, "MaxSessions"},
+		{"zero ttl", func(c *Config) { c.SessionTTLSeconds = 0 }, "SessionTTLSeconds"},
+		{"zero idle timeout", func(c *Config) { c.SessionIdleTimeoutSeconds = 0 }, "SessionIdleTimeoutSeconds"},
+		{"idle timeout over ttl", func(c *Config) { c.SessionIdleTimeoutSeconds = c.SessionTTLSeconds + 1 }, "SessionIdleTimeoutSeconds"},
+		{"zero wait check interval", func(c *Config) { c.SessionWaitCheckIntervalSeconds = 0 }, "SessionWaitCheckIntervalSeconds"},
+		{"zero max waiting connections", func(c *Config) { c.MaxWaitingConnections = 0 }, "MaxWaitingConnections"},
+		{"empty log file path", func(c *Config) { c.LogFilePath = "" }, "LogFilePath"},
+		{"zero log max size", func(c *Config) { c.LogMaxSizeMB = 0 }, "LogMaxSizeMB"},
+		{"zero log max backups", func(c *Config) { c.LogMaxBackups = 0 }, "LogMaxBackups"},
+		{"unknown log level", func(c *Config) { c.LogLevel = "VERBOSE" }, "LogLevel"},
+		{"zero rate limit", func(c *Config) { c.RateLimitRequestsPerSecond = 0 }, "RateLimitRequestsPerSecond"},
+		{"zero rate limit burst", func(c *Config) { c.RateLimitBurst = 0 }, "RateLimitBurst"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := validConfig()
+			tt.modify(&c)
+			err := validateConfig(&c)
+			if err == nil || !strings.Contains(err.Error(), "'"+tt.field+"'") {
+				t.Errorf("validateConfig() with %s = %v, want an error naming '%s'", tt.name, err, tt.field)
 			}
 		})
 	}
 }
 
 func TestParseJSONConfigValidFile(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "config.json")
-
-	content := `{
-		"Port": "10000",
-		"Cheat": false,
-		"Dim": 3,
-		"ToggleSequence": [true, true, false],
-		"AvailableToggleSequence": [0, 4, 8],
-		"MaxSessions": 10,
-		"SessionTTLSeconds": 1800,
-		"SessionIdleTimeoutSeconds": 300,
-		"SessionWaitCheckIntervalSeconds": 2,
-		"MaxWaitingConnections": 50,
-		"LogFilePath": "./logs/goswitch.log",
-		"LogMaxSizeMB": 5,
-		"LogMaxBackups": 5,
-		"LogLevel": "INFO",
-		"RateLimitRequestsPerSecond": 5,
-		"RateLimitBurst": 10
-	}`
-
-	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+	path := filepath.Join(t.TempDir(), "config.json")
+	data, err := json.Marshal(validConfig())
+	if err != nil {
+		t.Fatalf("failed to marshal the config fixture: %v", err)
+	}
+	if err := os.WriteFile(path, data, 0o600); err != nil {
 		t.Fatalf("failed to write temp config: %v", err)
 	}
 
@@ -352,8 +356,4 @@ func TestRealConfigJSONIsValid(t *testing.T) {
 	if err := validateConfig(&config); err != nil {
 		t.Fatalf("repo-root config.json is no longer valid: %v", err)
 	}
-}
-
-func ref(c Config) *Config {
-	return &c
 }

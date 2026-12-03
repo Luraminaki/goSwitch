@@ -104,27 +104,42 @@ func ParseJSONConfig(path string) Config {
 	return config
 }
 
+// validateConfig checks every field of config, returning an error that names the first
+// offending field.
 func validateConfig(config *Config) error {
+	for _, validate := range []func(*Config) error{
+		validatePort, validateGame, validateSessions, validateLogging, validateRateLimit,
+	} {
+		if err := validate(config); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// validatePort accepts a numeric port in [0, 65535]. 0 is valid: it is net.Listen's
+// convention for "let the OS pick an ephemeral port", which the tests use.
+func validatePort(config *Config) error {
 	if config.Port == "" {
 		return fmt.Errorf("'Port' must not be empty")
 	}
-	// 0 is included as valid: it's the standard net.Listen convention for "let the OS
-	// pick an ephemeral port", used by this project's own test suite.
 	if port, err := strconv.Atoi(config.Port); err != nil || port < 0 || port > 65535 {
 		return fmt.Errorf("'Port' must be a number in [0, 65535], got %q", config.Port)
 	}
+	return nil
+}
 
+// validateGame checks the default board settings and the pattern list.
+func validateGame(config *Config) error {
 	if config.Dim < 2 || config.Dim > 5 {
 		return fmt.Errorf("'Dim' must be in [2, 5], got %d", config.Dim)
 	}
-
+	if len(config.AvailableToggleSequence) == 0 {
+		return fmt.Errorf("'AvailableToggleSequence' must not be empty")
+	}
 	if len(config.ToggleSequence) != len(config.AvailableToggleSequence) {
 		return fmt.Errorf("'ToggleSequence' (len %d) must match 'AvailableToggleSequence' (len %d)",
 			len(config.ToggleSequence), len(config.AvailableToggleSequence))
-	}
-
-	if len(config.AvailableToggleSequence) == 0 {
-		return fmt.Errorf("'AvailableToggleSequence' must not be empty")
 	}
 	// An empty default neighborhood makes every Switch a no-op: no board is winnable.
 	if !slices.Contains(config.ToggleSequence, true) {
@@ -142,26 +157,12 @@ func validateConfig(config *Config) error {
 		}
 		seenPatterns[val] = true
 	}
+	return nil
+}
 
-	if config.SessionIdleTimeoutSeconds < 1 || config.SessionIdleTimeoutSeconds > config.SessionTTLSeconds {
-		return fmt.Errorf("'SessionIdleTimeoutSeconds' must be in [1, SessionTTLSeconds=%d], got %d",
-			config.SessionTTLSeconds, config.SessionIdleTimeoutSeconds)
-	}
-
-	if config.LogFilePath == "" {
-		return fmt.Errorf("'LogFilePath' must not be empty")
-	}
-
-	if _, err := ParseLogLevel(config.LogLevel); err != nil {
-		return err
-	}
-
-	if config.RateLimitRequestsPerSecond <= 0 {
-		return fmt.Errorf("'RateLimitRequestsPerSecond' must be > 0, got %v", config.RateLimitRequestsPerSecond)
-	}
-
-	// These share the same ">= 1" shape; the checks above don't (each has its own
-	// distinct condition), so they're left explicit rather than folded in here too.
+// validateSessions checks the session limits. The TTL is checked before the idle
+// timeout, whose bound depends on it, so a bad TTL is reported as such.
+func validateSessions(config *Config) error {
 	for _, field := range []struct {
 		name string
 		val  int
@@ -170,16 +171,42 @@ func validateConfig(config *Config) error {
 		{"SessionTTLSeconds", config.SessionTTLSeconds},
 		{"SessionWaitCheckIntervalSeconds", config.SessionWaitCheckIntervalSeconds},
 		{"MaxWaitingConnections", config.MaxWaitingConnections},
-		{"LogMaxSizeMB", config.LogMaxSizeMB},
-		{"LogMaxBackups", config.LogMaxBackups},
-		{"RateLimitBurst", config.RateLimitBurst},
 	} {
 		if err := atLeastOne(field.name, field.val); err != nil {
 			return err
 		}
 	}
 
+	if config.SessionIdleTimeoutSeconds < 1 || config.SessionIdleTimeoutSeconds > config.SessionTTLSeconds {
+		return fmt.Errorf("'SessionIdleTimeoutSeconds' must be in [1, SessionTTLSeconds=%d], got %d",
+			config.SessionTTLSeconds, config.SessionIdleTimeoutSeconds)
+	}
 	return nil
+}
+
+// validateLogging checks the log file settings and level.
+func validateLogging(config *Config) error {
+	if config.LogFilePath == "" {
+		return fmt.Errorf("'LogFilePath' must not be empty")
+	}
+	if err := atLeastOne("LogMaxSizeMB", config.LogMaxSizeMB); err != nil {
+		return err
+	}
+	if err := atLeastOne("LogMaxBackups", config.LogMaxBackups); err != nil {
+		return err
+	}
+	if _, err := ParseLogLevel(config.LogLevel); err != nil {
+		return fmt.Errorf("'LogLevel': %w", err)
+	}
+	return nil
+}
+
+// validateRateLimit checks the per-IP rate limiter settings.
+func validateRateLimit(config *Config) error {
+	if config.RateLimitRequestsPerSecond <= 0 {
+		return fmt.Errorf("'RateLimitRequestsPerSecond' must be > 0, got %v", config.RateLimitRequestsPerSecond)
+	}
+	return atLeastOne("RateLimitBurst", config.RateLimitBurst)
 }
 
 // atLeastOne returns an error if val is below 1, naming the offending field.
