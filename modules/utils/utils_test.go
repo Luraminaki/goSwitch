@@ -379,10 +379,22 @@ func TestLoadConfigTrustProxyHeadersOverride(t *testing.T) {
 	}
 }
 
-// TestRealConfigJSONIsValid guards against the repo's own committed config.json
-// silently drifting out of what validateConfig accepts -- nothing else (build, the
-// rest of the test suite) ever loads this specific file, since every other test uses
-// its own ephemeral temp config.
+func TestLoadConfigLogLevelOverride(t *testing.T) {
+	path := writeConfigFile(t, marshalConfig(t, validConfig()))
+
+	t.Setenv(logLevelEnvVar, "debug")
+	config, err := loadConfig(path)
+	if err != nil || config.LogLevel != "debug" {
+		t.Fatalf("loadConfig() with %s=debug = (LogLevel=%q, %v), want (\"debug\", nil)", logLevelEnvVar, config.LogLevel, err)
+	}
+
+	t.Setenv(logLevelEnvVar, "VERBOSE")
+	if _, err := loadConfig(path); err == nil || !strings.Contains(err.Error(), logLevelEnvVar) {
+		t.Fatalf("loadConfig() with %s=VERBOSE = %v, want an error naming the variable", logLevelEnvVar, err)
+	}
+}
+
+// TestRealConfigJSONIsValid guards the committed config.json: no other test loads it.
 func TestRealConfigJSONIsValid(t *testing.T) {
 	if _, err := loadConfig(filepath.Join("..", "..", "config.json")); err != nil {
 		t.Fatalf("repo-root config.json no longer loads: %v", err)

@@ -49,7 +49,8 @@ type Config struct {
 	LogMaxSizeMB int `json:"LogMaxSizeMB"`
 	// LogMaxBackups is the max number of rotated log files kept around.
 	LogMaxBackups int `json:"LogMaxBackups"`
-	// LogLevel is the minimum level logged: DEBUG, INFO, WARN, or ERROR.
+	// LogLevel is the minimum level logged: DEBUG, INFO, WARN (or WARNING), or ERROR,
+	// case-insensitive. Overridable via the GOSWITCH_LOG_LEVEL environment variable.
 	LogLevel string `json:"LogLevel"`
 
 	// RateLimitRequestsPerSecond is the sustained per-client-IP request rate allowed.
@@ -72,6 +73,10 @@ type Config struct {
 // kind of reverse proxy TrustProxyHeaders is about) override the committed config.json's
 // value without needing a separate config file per environment.
 const trustProxyHeadersEnvVar = "GOSWITCH_TRUST_PROXY_HEADERS"
+
+// logLevelEnvVar overrides the committed LogLevel per deployment, e.g. DEBUG while
+// investigating without editing config.json.
+const logLevelEnvVar = "GOSWITCH_LOG_LEVEL"
 
 // ParseJSONConfig loads the configuration at path (see loadConfig), exiting the process
 // with the reason if it can't be loaded.
@@ -118,6 +123,12 @@ func applyEnvOverrides(config *Config) error {
 			return fmt.Errorf("parsing %s=%q: %w", trustProxyHeadersEnvVar, raw, err)
 		}
 		config.TrustProxyHeaders = trust
+	}
+	if raw, set := os.LookupEnv(logLevelEnvVar); set {
+		if _, err := ParseLogLevel(raw); err != nil {
+			return fmt.Errorf("parsing %s: %w", logLevelEnvVar, err)
+		}
+		config.LogLevel = raw
 	}
 	return nil
 }

@@ -12,7 +12,7 @@
     "LogFilePath": "./logs/goswitch.log",
     "LogMaxSizeMB": 5,
     "LogMaxBackups": 5,
-    "LogLevel": "DEBUG",
+    "LogLevel": "INFO",
     "RateLimitRequestsPerSecond": 5,
     "RateLimitBurst": 10,
     "TrustProxyHeaders": false
