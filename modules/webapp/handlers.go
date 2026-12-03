@@ -96,7 +96,9 @@ func (wx *WebAppX) baseState() pageState {
 	}
 }
 
-func (wx *WebAppX) gameState(sess *session.Session, expired bool) pageState {
+// gameState is the page for sess's current game, answering the request with resp. The
+// caller holds sess's lock.
+func (wx *WebAppX) gameState(sess *session.Session, expired bool, resp pageResponse) pageState {
 	state := wx.baseState()
 	state.Config = configView{
 		Dim:                     sess.Dim,
@@ -108,11 +110,20 @@ func (wx *WebAppX) gameState(sess *session.Session, expired bool) pageState {
 	state.Solution = sess.Game.GetPossibleSolution()
 	state.Moves = sess.Game.GetPreviousMoves()
 	state.Win = sess.Game.CheckWin()
-	state.Response = okResponse()
-	state.Waiting = false
+	state.Response = resp
 	state.Expired = expired
 
 	return state
+}
+
+// snapshot runs apply under sess's lock and returns the resulting page, answering with
+// apply's response. The lock is released before the caller renders, so a concurrent
+// request for the same session never waits on template execution or the network.
+func (wx *WebAppX) snapshot(sess *session.Session, expired bool, apply func() pageResponse) pageState {
+	sess.Lock()
+	defer sess.Unlock()
+
+	return wx.gameState(sess, expired, apply())
 }
 
 func (wx *WebAppX) waitState() pageState {
@@ -153,17 +164,7 @@ func (wx *WebAppX) render(c echo.Context, state pageState) error {
 	}
 }
 
-// renderSession locks sess, snapshots its state with resp as the Response, unlocks
-// and renders.
-func (wx *WebAppX) renderSession(c echo.Context, sess *session.Session, expired bool, resp pageResponse) error {
-	sess.Lock()
-	state := wx.gameState(sess, expired)
-	state.Response = resp
-	sess.Unlock()
-
-	return wx.render(c, state)
-}
-
+// InitHTMX serves the page for the client's session as it stands.
 func (wx *WebAppX) InitHTMX(c echo.Context) error {
 	sess, expired, handled, err := wx.withSession(c)
 	if handled {
@@ -177,135 +178,93 @@ func (wx *WebAppX) InitHTMX(c echo.Context) error {
 		slog.Debug(fmt.Sprintf("Serving session %s", sess.ID), utils.FuncAttrKey, utils.Caller())
 	}
 
-	sess.Lock()
-	state := wx.gameState(sess, expired)
-	sess.Unlock()
-
-	return wx.render(c, state)
+	return wx.render(c, wx.snapshot(sess, expired, okResponse))
 }
 
+// Reset deals the session a new board with the settings from the request's form.
 func (wx *WebAppX) Reset(c echo.Context) error {
 	sess, expired, handled, err := wx.withSession(c)
 	if handled {
 		return err
 	}
 
-	form, err := c.FormParams()
-	if err != nil {
-		return wx.rejectParams(c, sess, expired, err)
-	}
-	if debugEnabled() {
-		slog.Debug(fmt.Sprintf("Data received: %v", form), utils.FuncAttrKey, utils.Caller())
-	}
-	settings, err := parseReset(form, wx.Config.AvailableToggleSequence)
+	settings, err := readResetForm(c, wx.Config.AvailableToggleSequence)
 	if err != nil {
 		return wx.rejectParams(c, sess, expired, err)
 	}
 
-	sess.Lock()
-
-	sess.Dim = settings.dim
-	sess.ToggleSequence = utils.BuildToggleSequenceFromRequest(settings.neighborhood, wx.Config.AvailableToggleSequence)
-	sess.Cheat = settings.cheat
-
-	sess.Game = grid.NewGrid(settings.dim, settings.neighborhood)
-	if debugEnabled() {
-		slog.Debug(fmt.Sprintf("Possible solution: %v", sess.Game.GetPossibleSolution()), utils.FuncAttrKey, utils.Caller())
-		sess.Game.PrettyPrintGrid()
-	}
-
-	state := wx.gameState(sess, expired)
-	sess.Unlock()
-
-	return wx.render(c, state)
+	return wx.render(c, wx.snapshot(sess, expired, func() pageResponse {
+		sess.Dim = settings.dim
+		sess.ToggleSequence = utils.BuildToggleSequenceFromRequest(settings.neighborhood, wx.Config.AvailableToggleSequence)
+		sess.Cheat = settings.cheat
+		sess.Game = grid.NewGrid(settings.dim, settings.neighborhood)
+		if debugEnabled() {
+			slog.Debug(fmt.Sprintf("Possible solution: %v", sess.Game.GetPossibleSolution()), utils.FuncAttrKey, utils.Caller())
+			sess.Game.PrettyPrintGrid()
+		}
+		return okResponse()
+	}))
 }
 
+// RevertMove undoes the session's most recent move still in effect.
 func (wx *WebAppX) RevertMove(c echo.Context) error {
 	sess, expired, handled, err := wx.withSession(c)
 	if handled {
 		return err
 	}
 
-	sess.Lock()
-
-	pos, ok := sess.Game.PopLastMove()
-	if !ok {
-		slog.Info(errNothingToRevert, utils.FuncAttrKey, utils.Caller())
-
-		state := wx.gameState(sess, expired)
-		state.Response = pageResponse{Status: statusError, Error: errNothingToRevert}
-		sess.Unlock()
-
-		return wx.render(c, state)
-	}
-
-	sess.Game.Switch(pos)
-
-	if debugEnabled() {
-		slog.Debug(fmt.Sprintf("Move History: %v", sess.Game.GetPreviousMoves()), utils.FuncAttrKey, utils.Caller())
-		sess.Game.PrettyPrintGrid()
-	}
-
-	// Unlocked before Render (I/O-bound template execution + response write), rather
-	// than held across it via defer, so a concurrent request for this same session
-	// isn't serialized across I/O it doesn't need to wait on.
-	state := wx.gameState(sess, expired)
-	sess.Unlock()
-
-	return wx.render(c, state)
+	return wx.render(c, wx.snapshot(sess, expired, func() pageResponse {
+		pos, ok := sess.Game.PopLastMove()
+		if !ok {
+			slog.Info(errNothingToRevert, utils.FuncAttrKey, utils.Caller())
+			return pageResponse{Status: statusError, Error: errNothingToRevert}
+		}
+		sess.Game.Switch(pos)
+		debugMoves(sess.Game)
+		return okResponse()
+	}))
 }
 
+// Switch switches the square the request's query string names.
 func (wx *WebAppX) Switch(c echo.Context) error {
 	sess, expired, handled, err := wx.withSession(c)
 	if handled {
 		return err
 	}
 
-	query := c.QueryParams()
-	if debugEnabled() {
-		slog.Debug(fmt.Sprintf("Data received: %v", query), utils.FuncAttrKey, utils.Caller())
-	}
-	row, col, err := parseRowCol(query)
+	row, col, err := readSwitchQuery(c)
 	if err != nil {
 		return wx.rejectParams(c, sess, expired, err)
 	}
 
-	sess.Lock()
-
-	// Bounds-checked here (rather than in parseRowCol) since the valid range depends
-	// on this session's current board size, which isn't known/lockable until now.
-	if row < 0 || row >= sess.Game.Dim || col < 0 || col >= sess.Game.Dim {
-		slog.Warn(errSwitchOutOfBounds.Error(), utils.FuncAttrKey, utils.Caller())
-
-		state := wx.gameState(sess, expired)
-		state.Response = paramsError(errSwitchOutOfBounds)
-		sess.Unlock()
-
-		return wx.render(c, state)
-	}
-
-	pos := (sess.Game.Dim * row) + col
-
-	sess.Game.Switch(pos)
-	sess.Game.RecordMove(pos)
-
-	if debugEnabled() {
-		slog.Debug(fmt.Sprintf("Move History: %v", sess.Game.GetPreviousMoves()), utils.FuncAttrKey, utils.Caller())
-		sess.Game.PrettyPrintGrid()
-	}
-
-	// Unlocked before Render (I/O-bound template execution + response write), rather
-	// than held across it via defer, so a concurrent request for this same session
-	// isn't serialized across I/O it doesn't need to wait on.
-	state := wx.gameState(sess, expired)
-	sess.Unlock()
-
-	return wx.render(c, state)
+	return wx.render(c, wx.snapshot(sess, expired, func() pageResponse {
+		// Bounds-checked here, not while parsing: they depend on the session's board.
+		game := sess.Game
+		if row < 0 || row >= game.Dim || col < 0 || col >= game.Dim {
+			slog.Warn(errSwitchOutOfBounds.Error(), utils.FuncAttrKey, utils.Caller())
+			return paramsError(errSwitchOutOfBounds)
+		}
+		pos := game.Dim*row + col
+		game.Switch(pos)
+		game.RecordMove(pos)
+		debugMoves(game)
+		return okResponse()
+	}))
 }
 
 // rejectParams logs a request field error and answers with the unchanged game and the
 // error.
 func (wx *WebAppX) rejectParams(c echo.Context, sess *session.Session, expired bool, err error) error {
 	slog.Warn(paramsErrorPrefix+err.Error(), utils.FuncAttrKey, utils.Caller())
-	return wx.renderSession(c, sess, expired, paramsError(err))
+	return wx.render(c, wx.snapshot(sess, expired, func() pageResponse { return paramsError(err) }))
+}
+
+// debugMoves logs game's move history and board when Debug logging is on. The caller
+// holds the session's lock.
+func debugMoves(game *grid.Grid) {
+	if !debugEnabled() {
+		return
+	}
+	slog.Debug(fmt.Sprintf("Move History: %v", game.GetPreviousMoves()), utils.FuncAttrKey, utils.Caller())
+	game.PrettyPrintGrid()
 }

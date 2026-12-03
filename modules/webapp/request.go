@@ -5,11 +5,15 @@ package webapp
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/url"
 	"slices"
 	"strconv"
 
+	"github.com/labstack/echo/v4"
+
 	grid "goSwitch/modules/grid"
+	utils "goSwitch/modules/utils"
 )
 
 // Request fields the game reads: /reset's form and /switch's query string.
@@ -23,6 +27,30 @@ const (
 
 // errSwitchOutOfBounds reports a /switch square outside the session's current board.
 var errSwitchOutOfBounds = errors.New("row/col out of bounds for the current board")
+
+// readResetForm reads /reset's settings from the request's form (see parseReset).
+func readResetForm(c echo.Context, available []int) (resetSettings, error) {
+	form, err := c.FormParams()
+	if err != nil {
+		return resetSettings{}, err
+	}
+	debugReceived(form)
+	return parseReset(form, available)
+}
+
+// readSwitchQuery reads the square /switch targets from the request's query string.
+func readSwitchQuery(c echo.Context) (row, col int, err error) {
+	query := c.QueryParams()
+	debugReceived(query)
+	return parseRowCol(query)
+}
+
+// debugReceived logs a request's fields when Debug logging is on.
+func debugReceived(values url.Values) {
+	if debugEnabled() {
+		slog.Debug(fmt.Sprintf("Data received: %v", values), utils.FuncAttrKey, utils.Caller())
+	}
+}
 
 // resetSettings are the game settings a /reset request asks for.
 type resetSettings struct {
