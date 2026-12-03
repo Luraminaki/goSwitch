@@ -52,12 +52,9 @@ type pageResponse struct {
 	Error  string
 }
 
-// pageState is everything webui/*.html's templates read from the render data. A typed
-// struct (rather than a map[string]interface{}) means a typo'd or renamed field fails
-// at compile time instead of silently rendering as the zero value. Not every field is
-// meaningful in every state -- e.g. Config/Board/Solution/Moves/Win are zero-valued
-// while Waiting is true; the templates themselves gate on .Waiting/.Expired to know
-// which fields apply.
+// pageState is everything webui/*.html's templates read. Not every field applies in
+// every state: the game fields stay zero while Waiting or Starting, and the templates
+// gate on those flags.
 type pageState struct {
 	SessionCount int
 	MaxSessions  int
@@ -87,9 +84,8 @@ func paramsError(err error) pageResponse {
 	return pageResponse{Status: statusError, Error: paramsErrorPrefix + err.Error()}
 }
 
-// baseState holds the fields every rendered page needs regardless of whether a client
-// has a live session or is waiting for one, so gameState and waitState can't drift on
-// them independently.
+// baseState is the part of every page that does not depend on a session: the
+// session count and the version.
 func (wx *WebAppX) baseState() pageState {
 	return pageState{
 		SessionCount: wx.Sessions.Count(),
@@ -198,9 +194,8 @@ func (wx *WebAppX) Index(c echo.Context) error {
 		return err
 	}
 
-	// Debug, not Info: the session ID is the only value gating access to that session's
-	// game state, so it shouldn't land in logs at a level that's likely to be enabled
-	// (and read/retained) in a production deployment.
+	// Debug only: the session ID is the key to the session, so it stays out of logs at
+	// production levels.
 	if debugEnabled() {
 		slog.Debug(fmt.Sprintf("Serving session %s", sess.ID), logging.FuncAttrKey, logging.Caller())
 	}

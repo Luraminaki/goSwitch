@@ -51,11 +51,8 @@ var securityHeaders = middleware.SecureConfig{
 	ReferrerPolicy:        "same-origin",
 }
 
-// debugEnabled reports whether Debug-level logging is actually enabled, so callers can
-// skip building an expensive message (a Sprintf over a whole map/slice, or a full O(N^2)
-// board string) when it would just be discarded. Deliberately doesn't call
-// logging.Caller() itself -- that must stay called directly at each real log call site,
-// or its hardcoded stack-frame skip count would silently point at the wrong frame.
+// debugEnabled reports whether Debug logging is on, so callers skip formatting a
+// message (a board, a request's fields) that would be discarded.
 func debugEnabled() bool {
 	return slog.Default().Enabled(context.Background(), slog.LevelDebug)
 }
@@ -68,16 +65,13 @@ type WebAppX struct {
 	Server   *echo.Echo
 	Version  string
 
-	// LogCloser releases the rotating log file's handle. Production code doesn't
-	// need to call it (the process holds it for its whole lifetime), but callers
-	// that need the log file removable afterward -- e.g. tests cleaning up a temp
-	// directory -- should Close() it once done.
+	// LogCloser releases the rotating log file's handle, at shutdown or when a test
+	// removes its log directory.
 	LogCloser io.Closer
 
-	// waitingConns counts clients currently parked in Wait(), independent of and
-	// uncapped by MaxSessions -- without this, a client that never gets (or doesn't
-	// even have) a real session could still hold an unbounded number of open SSE
-	// connections/goroutines.
+	// waitingConns counts the open /wait streams, which Wait caps at
+	// MaxWaitingConnections: waiting clients hold no session, so MaxSessions does not
+	// bound them.
 	waitingConns atomic.Int64
 
 	// waitPollInterval is how often Wait rechecks for a free slot: the config's
@@ -123,11 +117,9 @@ func newServer(cfg *config.Config, renderer echo.Renderer) *echo.Echo {
 	// No WriteTimeout: it would cut /wait's long-lived SSE streams.
 	server.Server.ReadHeaderTimeout = readHeaderTimeout
 	server.Server.IdleTimeout = idleTimeout
-	// Echo's default RealIP() trusts X-Forwarded-For unconditionally, which lets any
-	// direct client spoof its way around the per-IP rate limiter below. Only trust it
-	// when explicitly told we're behind a real reverse proxy (Config.TrustProxyHeaders);
-	// ExtractIPFromXFFHeader's defaults (trust loopback/link-local/private-net) are
-	// exactly right for a PaaS edge proxy on a private network, e.g. Render's.
+	// Echo's default trusts X-Forwarded-For from anyone, letting a direct client dodge
+	// the per-IP rate limit. It is trusted only behind a declared proxy, from private
+	// addresses (ExtractIPFromXFFHeader's defaults), which fits a PaaS edge like Render's.
 	if cfg.TrustProxyHeaders {
 		server.IPExtractor = echo.ExtractIPFromXFFHeader()
 	} else {
@@ -138,9 +130,8 @@ func newServer(cfg *config.Config, renderer echo.Renderer) *echo.Echo {
 	// Refuses state-changing requests a browser marks as cross-site (Sec-Fetch-Site or
 	// a foreign Origin): every game action is a POST, so this is the CSRF guard.
 	server.Use(echo.WrapMiddleware(http.NewCrossOriginProtection().Handler))
-	// The only form fields this app ever reads (dim, neighborhood, cheat, row, col) are
-	// a handful of short values -- 1M is generous headroom over that, while still
-	// bounding how much body an attacker can make the server read/parse per request.
+	// The game reads a handful of short fields; 1M is ample while bounding how much
+	// body a client can make the server parse.
 	server.Use(middleware.BodyLimit("1M"))
 	server.Use(middleware.RateLimiter(middleware.NewRateLimiterMemoryStoreWithConfig(
 		middleware.RateLimiterMemoryStoreConfig{

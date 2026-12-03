@@ -15,25 +15,15 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # go-version (a minor-only constraint), not go-version-file: go.mod's own `go`
-      # line is a fully-qualified patch version (e.g. 1.26.0) -- Go 1.21+'s tooling
-      # rewrites it to that 3-part form on every `go mod tidy` regardless of what's
-      # committed, and go-version-file would then pin CI to that exact patch forever
-      # instead of floating to the latest 1.26.x. This is the same class of drift that
-      # already caused a real CI-vs-local Go-version bug in this repo (see CHANGELOG).
+      # A minor-version constraint, not go-version-file: go.mod's `go` line is a full
+      # patch version (1.26.0), which would pin CI to that patch instead of the latest.
       - uses: actions/setup-go@v6
         with:
           go-version: "1.26"
 
-      # setup-go writes GOTOOLCHAIN=local into $GITHUB_ENV as part of the step above
-      # (to stop Go's own toolchain auto-switching from "fighting" the version it just
-      # installed), which persists to every later step and silently overrides go.mod's
-      # `toolchain` line -- a plain job/workflow-level `env:` can't win against this,
-      # since GITHUB_ENV writes from an earlier step take precedence over those. If
-      # setup-go's catalog lags behind that patch, the build (and govulncheck) would run
-      # on an older, possibly vulnerable stdlib. Re-exporting GOTOOLCHAIN=auto here,
-      # after setup-go's own write, makes go.mod's toolchain line the source of truth
-      # again, matching every local dev environment.
+      # setup-go exports GOTOOLCHAIN=local through $GITHUB_ENV (which beats any `env:`),
+      # so go.mod's `toolchain` line would be ignored and CI could build and scan with an
+      # older, possibly vulnerable patch. Writing auto after it restores go.mod's choice.
       - name: Allow go.mod's toolchain directive to upgrade the patch version
         run: echo "GOTOOLCHAIN=auto" >> "$GITHUB_ENV"
 
@@ -58,8 +48,7 @@ jobs:
       - name: Test
         run: go test -race ./... -timeout 120s
 
-      # Pinned like golangci-lint below: a new govulncheck release should be a reviewed bump,
-      # not something that changes under an unchanged commit.
+      # Pinned like golangci-lint below, for the same reason.
       - name: Vulnerability check
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
 
@@ -69,25 +58,17 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # go-version (a minor-only constraint), not go-version-file: go.mod's own `go`
-      # line is a fully-qualified patch version (e.g. 1.26.0) -- Go 1.21+'s tooling
-      # rewrites it to that 3-part form on every `go mod tidy` regardless of what's
-      # committed, and go-version-file would then pin CI to that exact patch forever
-      # instead of floating to the latest 1.26.x. This is the same class of drift that
-      # already caused a real CI-vs-local Go-version bug in this repo (see CHANGELOG).
+      # Minor-version constraint: see the test job.
       - uses: actions/setup-go@v6
         with:
           go-version: "1.26"
 
-      # See the identical step in the test job above: setup-go pins GOTOOLCHAIN=local,
-      # which would otherwise leave golangci-lint's own build/analysis on whatever patch
-      # setup-go had cataloged instead of go.mod's `toolchain` line.
+      # GOTOOLCHAIN=auto: see the test job.
       - name: Allow go.mod's toolchain directive to upgrade the patch version
         run: echo "GOTOOLCHAIN=auto" >> "$GITHUB_ENV"
 
-      # Pinned rather than "latest": golangci-lint v2 is a breaking config-format change
-      # from v1 (see .golangci.yml's `version: "2"`), so an unpinned jump to a future v3
-      # would silently break this the same way v1 -> v2 just did.
+      # Pinned: a new release (or config format, see .golangci.yml's `version`) should be
+      # a reviewed bump, not a change under an unchanged commit.
       - uses: golangci/golangci-lint-action@v9
         with:
           version: v2.12.2

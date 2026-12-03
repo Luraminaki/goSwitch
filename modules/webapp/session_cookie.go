@@ -30,11 +30,8 @@ func readSessionCookie(c echo.Context) (id string, ok bool) {
 
 // setSessionCookie (re)writes the session cookie for id with the given MaxAge.
 func (wx *WebAppX) setSessionCookie(c echo.Context, id string, maxAge int) {
-	// c.Scheme() trusts the X-Forwarded-Proto header, which is only safe to rely on
-	// behind a real reverse proxy (Config.TrustProxyHeaders) -- otherwise a direct
-	// client could set that header itself and force Secure false on a real TLS
-	// connection. Without a trusted proxy, fall back to checking whether TLS is
-	// actually terminated in this process, which can't be spoofed by a header.
+	// c.Scheme() trusts X-Forwarded-Proto, which a direct client could forge, so it is
+	// only used behind a trusted proxy; otherwise only TLS in this process counts.
 	secure := c.Request().TLS != nil
 	if wx.Config.TrustProxyHeaders {
 		secure = c.Scheme() == "https"
@@ -58,13 +55,12 @@ func cookieMaxAge(remaining time.Duration) int {
 	return max(1, int(math.Ceil(remaining.Seconds())))
 }
 
-// withSession resolves the session for c, handling the outcomes every handler shares:
-// a client without a valid cookie (see startVisit) and a client that must wait (the
-// waiting room rendered). In either case handled is true and the caller should just
-// `return err` immediately. Only when handled is false does the caller have a real sess
-// to work with. The cookie is rewritten even for a waiting client, so its /wait stream
-// can later claim the same ID. expired reports whether the ID's previous session was
-// purged, worth telling the player since their board otherwise silently resets.
+// withSession resolves the session for c and answers the two outcomes every handler
+// shares: a client without a valid cookie (see startVisit) and a client that must
+// wait (the waiting room). Then handled is true and the caller returns err as is;
+// otherwise sess is the client's session. A waiting client's cookie is rewritten too,
+// so its /wait stream later claims the same ID. expired reports that the ID's previous
+// session was evicted, which the page tells the player.
 func (wx *WebAppX) withSession(c echo.Context) (sess *session.Session, expired bool, handled bool, err error) {
 	id, hasCookie := readSessionCookie(c)
 	if !hasCookie {

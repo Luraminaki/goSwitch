@@ -195,13 +195,10 @@ func (g *Grid) Moves() []int {
 	return append([]int(nil), g.moveHistory...)
 }
 
-// RecordMove toggles pos's membership in the move history rather than always
-// appending it. Switch's own effects are self-inverse and commute (fixed
-// 1-val flips over a fixed neighborhood for this Grid's lifetime), so switching the
-// same pos twice always cancels out on the board regardless of what happened in
-// between -- this keeps the recorded history matching the set of moves that still
-// have a net effect, in the order they last took effect, instead of growing
-// unboundedly every time a player reclicks the same cell.
+// RecordMove toggles pos's membership in the move history rather than appending it:
+// switches are self-inverse and commute, so switching a square twice cancels out
+// whatever happened in between. The history then holds exactly the moves still in
+// effect, in the order they last took effect, and never grows past the board size.
 func (g *Grid) RecordMove(pos int) {
 	if i := slices.Index(g.moveHistory, pos); i >= 0 {
 		g.moveHistory = slices.Delete(g.moveHistory, i, i+1)

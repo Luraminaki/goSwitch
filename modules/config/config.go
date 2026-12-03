@@ -52,19 +52,16 @@ type Config struct {
 	// in a short burst above the sustained rate.
 	RateLimitBurst int `json:"RateLimitBurst"`
 
-	// TrustProxyHeaders declares whether goSwitch is running behind a reverse proxy
-	// (e.g. Render's edge) that terminates TLS and sets X-Forwarded-For/-Proto. When
-	// true, those headers are trusted for client-IP-based rate limiting and for marking
-	// the session cookie Secure. When false (the safe default, matching a bare local
-	// `go run .`), they're ignored entirely so a direct, unproxied client can't spoof
-	// them. Overridable per-deployment via the GOSWITCH_TRUST_PROXY_HEADERS environment
-	// variable without editing this committed file.
+	// TrustProxyHeaders declares that goSwitch runs behind a reverse proxy (e.g.
+	// Render's edge) that terminates TLS and sets X-Forwarded-For/-Proto: those headers
+	// are then trusted for per-IP rate limiting and the cookie's Secure flag. When false
+	// (the default) they are ignored, so a direct client cannot spoof them. Overridden
+	// by GOSWITCH_TRUST_PROXY_HEADERS.
 	TrustProxyHeaders bool `json:"TrustProxyHeaders"`
 }
 
-// trustProxyHeadersEnvVar lets a deployment (e.g. Render, which sits behind exactly the
-// kind of reverse proxy TrustProxyHeaders is about) override the committed config.json's
-// value without needing a separate config file per environment.
+// trustProxyHeadersEnvVar overrides TrustProxyHeaders per deployment, e.g. on Render,
+// without a config file per environment.
 const trustProxyHeadersEnvVar = "GOSWITCH_TRUST_PROXY_HEADERS"
 
 // logLevelEnvVar overrides the committed LogLevel per deployment, e.g. DEBUG while

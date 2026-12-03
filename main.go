@@ -18,26 +18,26 @@ import (
 	webapp "goSwitch/modules/webapp"
 )
 
-// shutdownTimeout bounds how long in-flight requests get to finish once a shutdown
-// signal arrives, before the server is forced closed. Open /wait streams don't count
-// against it: every request context derives from the signal context, so they end as
-// soon as the signal arrives.
+// shutdownTimeout bounds how long in-flight requests get to finish after a shutdown
+// signal before the server is forced closed. Open /wait streams end at once: every
+// request context derives from the signal context.
 const shutdownTimeout = 10 * time.Second
 
-// defaultVersion is shown if the embedded VERSION file is ever empty, so the frontend
-// badge never silently renders as a bare "v".
+// defaultVersion is shown if the embedded VERSION file is empty, so the version badge
+// never renders as a bare "v".
 const defaultVersion = "dev"
 
+// rawVersion is the repository's VERSION file, the one place the release number is
+// written.
+//
 //go:embed VERSION
 var rawVersion string
 
-// version is embedded from the repo-root VERSION file -- the single source of truth
-// bumped by hand at release time; the CHANGELOG and the in-app badge both trace back
-// to it instead of each carrying their own copy of the number. Trimmed once here
-// (embedded files commonly end in a trailing newline) so nothing downstream has to
-// repeat that or risk reading the untrimmed rawVersion directly.
+// version is the release number the app shows, see trimmedVersion.
 var version = trimmedVersion()
 
+// trimmedVersion returns rawVersion without its surrounding whitespace (the file ends
+// with a newline), or defaultVersion when nothing is left.
 func trimmedVersion() string {
 	v := strings.TrimSpace(rawVersion)
 	if v == "" {
@@ -46,6 +46,8 @@ func trimmedVersion() string {
 	return v
 }
 
+// main runs the app and exits 1 with the reason if it could not start or keep
+// serving.
 func main() {
 	if err := run(); err != nil {
 		fmt.Fprintf(os.Stderr, "goSwitch: %v\n", err)

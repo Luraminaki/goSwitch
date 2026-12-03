@@ -88,11 +88,9 @@ func formatAttr(a slog.Attr) string {
 	return a.Key + "=" + a.Value.String()
 }
 
-// Handle renders the fixed "funcName -- message" line the rest of this package relies
-// on, then appends any bound (WithAttrs) or call-site attrs other than FuncAttrKey as
-// trailing "key=value" pairs -- so a future slog.Default().With(...)/WithGroup(...)
-// call surfaces its attrs instead of silently vanishing, without changing the line
-// shape for the common case (only FuncAttrKey) that the rest of this codebase uses.
+// Handle writes r as one line: the fixed "funcName -- message" shape, followed by any
+// bound (WithAttrs) or call-site attribute other than FuncAttrKey as "key=value", so
+// no attribute is silently dropped.
 func (h *prettyHandler) Handle(_ context.Context, r slog.Record) error {
 	funcName := "?"
 

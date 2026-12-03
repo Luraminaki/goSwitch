@@ -80,12 +80,9 @@ type Manager struct {
 	mu       sync.Mutex
 	sessions map[string]*Session
 
-	// expiredIDs remembers ids whose real session was evicted (see evictLocked),
-	// distinct from ids that merely failed to get a session at all while waiting for a
-	// slot -- so Claim can tell a genuinely re-expired client from a brand-new one that
-	// was just waiting (see Claim's expired return value). Pruned lazily in Claim once
-	// an entry is older than 2x ttl, bounding this to roughly "recently expired
-	// sessions" rather than growing for the server's whole lifetime.
+	// expiredIDs remembers when each evicted session was evicted, so Claim can tell a
+	// returning client whose session expired from one that was only ever waiting.
+	// Entries older than 2x ttl are pruned in Claim, which keeps the map bounded.
 	expiredIDs map[string]time.Time
 
 	maxSessions int
@@ -119,16 +116,12 @@ func NewManager(cfg *config.Config, now func() time.Time) *Manager {
 	}
 }
 
-// Claim returns the existing session for id, bumping its last-update time (expired=false:
-// an active touch is never an expiry). An existing session past its TTL counts as gone:
-// it is evicted and replaced like any other expired one. If no session exists for id,
-// Claim tries to create one, opportunistically evicting TTL-expired then idle-timed-out
-// sessions if the manager is at capacity. Returns ok=false only when still at capacity
-// after eviction attempts -- the caller must have the client wait. expired reports
-// whether id previously had a real session that was since evicted (as opposed to id
-// being brand new, or having only ever failed to get a session while waiting for a
-// slot) -- the caller can use this to tell a genuinely re-expired client from a
-// first-timer.
+// Claim returns the session for id, bumping its last-update time. A session past its
+// TTL counts as gone and is replaced. Without a session, Claim creates one, evicting
+// TTL-expired and then idle sessions first if the manager is full; ok is false when it
+// is still full, and the client must wait. expired reports that id's previous session
+// was evicted, as opposed to id being new or having only waited, so the caller can
+// tell the player why their board changed.
 func (m *Manager) Claim(id string) (sess *Session, ok bool, expired bool) {
 	m.mu.Lock()
 	now := m.now()
@@ -153,12 +146,8 @@ func (m *Manager) Claim(id string) (sess *Session, ok bool, expired bool) {
 	s, neighborhood := m.reserveSessionLocked(id, now)
 	m.mu.Unlock()
 
-	// grid.NewGrid can internally retry up to its own bounded limit for structurally
-	// degenerate (dim, neighborhood) combinations -- built outside m.mu so it can't
-	// stall every other client's session operations for however long that takes.
-	// s is already reserved in the map and locked (see reserveSessionLocked), so a
-	// concurrent evict pass will correctly skip it via TryLock instead of deleting a
-	// still-being-built session out from under this goroutine.
+	// Dealt outside m.mu so no other client waits on it. s is reserved in the map and
+	// locked (see reserveSessionLocked), so an eviction pass skips it meanwhile.
 	s.game.Grid = grid.NewGrid(s.game.Dim, neighborhood)
 	s.mu.Unlock()
 
@@ -173,11 +162,9 @@ func (m *Manager) Count() int {
 	return len(m.sessions)
 }
 
-// SessionMaxAge returns how much longer sess has left before its absolute TTL (from
-// creation) expires, floored at zero. Intended for setting a session cookie's MaxAge so
-// the client-visible cookie lifetime actually reflects the server-side deadline, instead
-// of a fixed MaxAge that keeps rolling forward on every request regardless of how close
-// the session actually is to being evicted.
+// SessionMaxAge returns how long sess has left before its TTL (counted from creation)
+// expires, floored at zero: the session cookie's MaxAge, so the cookie never outlives
+// the session.
 func (m *Manager) SessionMaxAge(sess *Session) time.Duration {
 	remaining := m.ttl - m.now().Sub(sess.createdAt)
 	if remaining < 0 {
@@ -186,12 +173,10 @@ func (m *Manager) SessionMaxAge(sess *Session) time.Duration {
 	return remaining
 }
 
-// reserveSessionLocked registers a placeholder Session in the map (so capacity
-// bookkeeping is correct the instant this returns) and takes its lock before
-// releasing m.mu, so Claim can build the -- potentially slow -- Grid outside the
-// manager lock without any other goroutine observing a half-built session (they'd
-// block on the session's lock first). The caller must set the game's Grid and unlock
-// s.mu once construction finishes.
+// reserveSessionLocked registers a new Session for id, counted against capacity at
+// once, and returns it locked with the neighborhood to deal, so Claim can deal the
+// board outside m.mu without anyone seeing a half-built session. The caller sets the
+// game's Grid, then unlocks s.mu.
 func (m *Manager) reserveSessionLocked(id string, now time.Time) (s *Session, neighborhood []int) {
 	s = &Session{
 		ID: id,
@@ -245,11 +230,9 @@ func (m *Manager) evictIdleLocked(now time.Time) {
 	}
 }
 
-// evictLocked removes id from the map, but only if sess isn't actively in use. A
-// session held by an in-flight request (its lock taken by Session.With, or by
-// reserveSessionLocked while a new Grid is still being built) fails TryLock and is left
-// in place for this pass, instead of being deleted -- and its in-progress work silently
-// discarded -- out from under whoever holds it. It reports whether id was evicted.
+// evictLocked removes id from the map unless sess is in use (its lock held by
+// Session.With or by a board still being dealt): deleting it then would discard that
+// request's work. It reports whether id was evicted.
 func (m *Manager) evictLocked(id string, sess *Session, now time.Time) bool {
 	if !sess.mu.TryLock() {
 		return false
