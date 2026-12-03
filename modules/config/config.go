@@ -1,10 +1,9 @@
-// Package utils holds cross-cutting helpers shared by the rest of goSwitch:
-// config loading/validation and structured logging setup.
-package utils
+// Package config loads goSwitch's JSON configuration, applies its environment
+// overrides and validates every field.
+package config
 
 import (
 	"fmt"
-	"log"
 	"os"
 	"slices"
 	"strconv"
@@ -12,6 +11,7 @@ import (
 	"encoding/json"
 
 	grid "goSwitch/modules/grid"
+	logging "goSwitch/modules/logging"
 )
 
 type Config struct {
@@ -71,20 +71,10 @@ const trustProxyHeadersEnvVar = "GOSWITCH_TRUST_PROXY_HEADERS"
 // investigating without editing config.json.
 const logLevelEnvVar = "GOSWITCH_LOG_LEVEL"
 
-// ParseJSONConfig loads the configuration at path (see loadConfig), exiting the process
-// with the reason if it can't be loaded.
-func ParseJSONConfig(path string) Config {
-	config, err := loadConfig(path)
-	if err != nil {
-		log.Fatal("Error when loading config: ", err.Error())
-	}
-	return config
-}
-
-// loadConfig reads the JSON configuration at path, applies the environment overrides
+// Load reads the JSON configuration at path, applies the environment overrides
 // and validates the result. Unknown keys are rejected, so a misspelled key fails
 // loudly instead of silently leaving its field at the zero value.
-func loadConfig(path string) (Config, error) {
+func Load(path string) (Config, error) {
 	jsonFile, err := os.Open(path) //nolint:gosec // path is a trusted, operator-supplied startup argument, not user input
 	if err != nil {
 		return Config{}, fmt.Errorf("opening %s: %w", path, err)
@@ -118,7 +108,7 @@ func applyEnvOverrides(config *Config) error {
 		config.TrustProxyHeaders = trust
 	}
 	if raw, set := os.LookupEnv(logLevelEnvVar); set {
-		if _, err := ParseLogLevel(raw); err != nil {
+		if _, err := logging.ParseLevel(raw); err != nil {
 			return fmt.Errorf("parsing %s: %w", logLevelEnvVar, err)
 		}
 		config.LogLevel = raw
@@ -191,7 +181,7 @@ func validateDefaultNeighborhood(config *Config) error {
 	if !slices.Contains(config.ToggleSequence, true) {
 		return fmt.Errorf("'ToggleSequence' must enable at least one pattern")
 	}
-	neighborhood := BuildNeighborhoodFromConfig(config)
+	neighborhood := config.DefaultNeighborhood()
 	if grid.Degenerate(config.Dim, neighborhood) {
 		return fmt.Errorf("'Dim' %d with 'ToggleSequence' patterns %v flips every square at once: no puzzle can be dealt",
 			config.Dim, neighborhood)
@@ -234,7 +224,7 @@ func validateLogging(config *Config) error {
 	if err := atLeastOne("LogMaxBackups", config.LogMaxBackups); err != nil {
 		return err
 	}
-	if _, err := ParseLogLevel(config.LogLevel); err != nil {
+	if _, err := logging.ParseLevel(config.LogLevel); err != nil {
 		return fmt.Errorf("'LogLevel': %w", err)
 	}
 	return nil
@@ -256,41 +246,16 @@ func atLeastOne(name string, val int) error {
 	return nil
 }
 
-// BuildNeighborhoodFromConfig assumes len(config.ToggleSequence) >=
-// len(config.AvailableToggleSequence), which validateConfig guarantees for any Config
-// that's passed validation. Callers constructing a Config by hand (bypassing
-// ParseJSONConfig/validateConfig) that violate this get a neighborhood built from
-// however many entries are actually available, rather than a panic.
-func BuildNeighborhoodFromConfig(config *Config) []int {
-	neighborhood := make([]int, 0, len(config.AvailableToggleSequence))
-
-	for idx, val := range config.AvailableToggleSequence {
-		if idx >= len(config.ToggleSequence) {
-			break
-		}
-		if config.ToggleSequence[idx] {
+// DefaultNeighborhood returns the patterns ToggleSequence enables for new sessions.
+// Validation guarantees ToggleSequence and AvailableToggleSequence have the same
+// length; for a Config built by hand that breaks this, only the entries both share
+// count, rather than a panic.
+func (c *Config) DefaultNeighborhood() []int {
+	neighborhood := make([]int, 0, len(c.AvailableToggleSequence))
+	for idx, val := range c.AvailableToggleSequence {
+		if idx < len(c.ToggleSequence) && c.ToggleSequence[idx] {
 			neighborhood = append(neighborhood, val)
 		}
 	}
-
 	return neighborhood
-}
-
-func BuildToggleSequenceFromRequest(neighborhood []int, availableToggleSequence []int) []bool {
-	togglesequence := make([]bool, 0, len(availableToggleSequence))
-
-	for _, val := range availableToggleSequence {
-		valFound := false
-
-		for _, neigh := range neighborhood {
-			valFound = val == neigh
-			if valFound {
-				break
-			}
-		}
-
-		togglesequence = append(togglesequence, valFound)
-	}
-
-	return togglesequence
 }

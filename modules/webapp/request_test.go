@@ -137,3 +137,19 @@ func TestParseReset(t *testing.T) {
 	_, err = parseReset(url.Values{fieldDim: {"3"}}, grid.SupportedPatterns)
 	checkErr(t, "parseReset() without a neighborhood", err, "'neighborhood' key missing")
 }
+
+func TestToggleSequence(t *testing.T) {
+	got := toggleSequence([]int{grid.PatternSelf, grid.PatternDiagonal}, grid.SupportedPatterns)
+	if want := []bool{true, false, true}; !slices.Equal(got, want) {
+		t.Errorf("toggleSequence() = %v, want %v", got, want)
+	}
+}
+
+// TestToggleSequenceIgnoresUnknownPatterns pins that a pattern missing from the
+// available list is dropped without error: parseNeighborhood rejects those first.
+func TestToggleSequenceIgnoresUnknownPatterns(t *testing.T) {
+	got := toggleSequence([]int{grid.PatternSelf, 99}, grid.SupportedPatterns)
+	if want := []bool{true, false, false}; !slices.Equal(got, want) {
+		t.Errorf("toggleSequence() = %v, want %v", got, want)
+	}
+}

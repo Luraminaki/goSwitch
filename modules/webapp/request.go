@@ -13,7 +13,7 @@ import (
 	"github.com/labstack/echo/v4"
 
 	grid "goSwitch/modules/grid"
-	utils "goSwitch/modules/utils"
+	logging "goSwitch/modules/logging"
 )
 
 // Request fields the game reads: /reset's form and /switch's query string.
@@ -48,7 +48,7 @@ func readSwitchQuery(c echo.Context) (row, col int, err error) {
 // debugReceived logs a request's fields when Debug logging is on.
 func debugReceived(values url.Values) {
 	if debugEnabled() {
-		slog.Debug(fmt.Sprintf("Data received: %v", values), utils.FuncAttrKey, utils.Caller())
+		slog.Debug(fmt.Sprintf("Data received: %v", values), logging.FuncAttrKey, logging.Caller())
 	}
 }
 
@@ -151,6 +151,16 @@ func parseIntField(values url.Values, key string) (int, error) {
 		return 0, missingField(key)
 	}
 	return strconv.Atoi(raw[0])
+}
+
+// toggleSequence returns, for each pattern of available, whether neighborhood enables
+// it: the checkbox states the configuration form renders.
+func toggleSequence(neighborhood, available []int) []bool {
+	toggles := make([]bool, len(available))
+	for i, pattern := range available {
+		toggles[i] = slices.Contains(neighborhood, pattern)
+	}
+	return toggles
 }
 
 // missingField reports that the required field key is absent.

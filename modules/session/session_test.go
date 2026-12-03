@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
+	config "goSwitch/modules/config"
 	grid "goSwitch/modules/grid"
 	"goSwitch/modules/internal/fakeclock"
-	utils "goSwitch/modules/utils"
 )
 
 const (
@@ -29,8 +29,8 @@ const (
 // testEpoch is the fake clock's start; any fixed instant works, a fixed one keeps runs reproducible.
 var testEpoch = time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC)
 
-func testConfig(maxSessions int) *utils.Config {
-	return &utils.Config{
+func testConfig(maxSessions int) *config.Config {
+	return &config.Config{
 		Dim:                       testDim,
 		Cheat:                     false,
 		ToggleSequence:            []bool{true, false, true},

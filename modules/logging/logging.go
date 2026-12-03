@@ -1,4 +1,6 @@
-package utils
+// Package logging sets up goSwitch's process-wide slog logger: a Python-logging-style
+// line format written to stdout and a size-bounded rotating file.
+package logging
 
 import (
 	"context"
@@ -18,7 +20,7 @@ import (
 const loggerName = "goSwitch"
 
 // FuncAttrKey is the slog attribute key call sites use to report their own function
-// name, e.g. slog.Info(msg, utils.FuncAttrKey, utils.Caller()). slog.Record.PC is
+// name, e.g. slog.Info(msg, logging.FuncAttrKey, logging.Caller()). slog.Record.PC is
 // deliberately not used for this: its capture depth is calibrated for the exact
 // slog.Info/Warn/etc call shape, and inlining of those tiny wrapper functions has
 // been observed to throw it off, landing on an internal log/slog frame instead of
@@ -26,7 +28,7 @@ const loggerName = "goSwitch"
 const FuncAttrKey = "func"
 
 // Caller returns the calling function's fully-qualified name, for passing as the
-// FuncAttrKey attribute to slog calls, e.g. slog.Info(msg, utils.FuncAttrKey, utils.Caller()).
+// FuncAttrKey attribute to slog calls, e.g. slog.Info(msg, logging.FuncAttrKey, logging.Caller()).
 func Caller() string {
 	pc := make([]uintptr, 1)
 	n := runtime.Callers(2, pc) // skip [Callers, Caller itself] -> Caller's own caller
@@ -154,8 +156,8 @@ func (h *prettyHandler) WithGroup(name string) slog.Handler {
 	return &next
 }
 
-// ParseLogLevel maps a config string (case-insensitive) to a slog.Level.
-func ParseLogLevel(s string) (slog.Level, error) {
+// ParseLevel maps a level name (case-insensitive) to a slog.Level.
+func ParseLevel(s string) (slog.Level, error) {
 	switch strings.ToUpper(s) {
 	case "DEBUG":
 		return slog.LevelDebug, nil
@@ -170,28 +172,34 @@ func ParseLogLevel(s string) (slog.Level, error) {
 	}
 }
 
-// SetupLogging directs slog's default logger to both stdout and a size/count-bounded
-// rotating file (per config.LogFilePath/LogMaxSizeMB/LogMaxBackups/LogLevel), so logs
-// stay visible in the console while also persisting to disk. The returned io.Closer
-// releases the log file's handle; callers that need the log file removable afterward
-// (e.g. tests cleaning up a temp directory) should Close() it once done.
+// Options configures Setup's rotating log file and minimum level.
+type Options struct {
+	// FilePath is where the log file is written; rotated files sit next to it.
+	FilePath string
+	// MaxSizeMB is the size in megabytes at which the file is rotated.
+	MaxSizeMB int
+	// MaxBackups is how many rotated files are kept.
+	MaxBackups int
+	// Level is the minimum level logged.
+	Level slog.Level
+}
+
+// Setup directs slog's default logger to both stdout and a size/count-bounded rotating
+// file, so logs stay visible in the console while also persisting to disk. The
+// returned io.Closer releases the log file's handle.
 //
-// SetupLogging replaces the process-wide slog default logger, so real production usage
-// calls it exactly once (from main). A caller that needs to call it again -- e.g. a test
-// reconfiguring the config between cases -- must Close() the io.Closer from the previous
-// call first, or that earlier rotator's open file handle leaks.
-func SetupLogging(config *Config) io.Closer {
+// Setup replaces the process-wide default logger, so production calls it once (at
+// startup). A caller that calls it again, e.g. a test building several apps, must
+// Close the previous io.Closer first, or that rotator's open file handle leaks.
+func Setup(opts Options) io.Closer {
 	rotator := &lumberjack.Logger{
-		Filename:   config.LogFilePath,
-		MaxSize:    config.LogMaxSizeMB,
-		MaxBackups: config.LogMaxBackups,
+		Filename:   opts.FilePath,
+		MaxSize:    opts.MaxSizeMB,
+		MaxBackups: opts.MaxBackups,
 	}
 
-	// Already validated at config-load time (validateConfig), so this can't fail here.
-	level, _ := ParseLogLevel(config.LogLevel)
-
 	out := io.MultiWriter(os.Stdout, rotator)
-	slog.SetDefault(slog.New(newPrettyHandler(out, loggerName, level)))
+	slog.SetDefault(slog.New(newPrettyHandler(out, loggerName, opts.Level)))
 
 	return rotator
 }

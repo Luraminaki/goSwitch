@@ -10,8 +10,8 @@ import (
 	"sync"
 	"time"
 
+	config "goSwitch/modules/config"
 	grid "goSwitch/modules/grid"
-	utils "goSwitch/modules/utils"
 )
 
 // Session holds one client's isolated game state. Dim, Cheat, ToggleSequence, and Game
@@ -90,20 +90,20 @@ type Manager struct {
 	now func() time.Time
 }
 
-// NewManager builds a Manager from config's session limits and game defaults, reading
+// NewManager builds a Manager from cfg's session limits and game defaults, reading
 // the current time from now (pass time.Now outside tests).
-func NewManager(config *utils.Config, now func() time.Time) *Manager {
+func NewManager(cfg *config.Config, now func() time.Time) *Manager {
 	return &Manager{
 		now:                   now,
 		sessions:              make(map[string]*Session),
 		expiredIDs:            make(map[string]time.Time),
-		maxSessions:           config.MaxSessions,
-		ttl:                   time.Duration(config.SessionTTLSeconds) * time.Second,
-		idleTimeout:           time.Duration(config.SessionIdleTimeoutSeconds) * time.Second,
-		defaultDim:            config.Dim,
-		defaultCheat:          config.Cheat,
-		defaultToggleSequence: append([]bool(nil), config.ToggleSequence...),
-		defaultNeighborhood:   utils.BuildNeighborhoodFromConfig(config),
+		maxSessions:           cfg.MaxSessions,
+		ttl:                   time.Duration(cfg.SessionTTLSeconds) * time.Second,
+		idleTimeout:           time.Duration(cfg.SessionIdleTimeoutSeconds) * time.Second,
+		defaultDim:            cfg.Dim,
+		defaultCheat:          cfg.Cheat,
+		defaultToggleSequence: append([]bool(nil), cfg.ToggleSequence...),
+		defaultNeighborhood:   cfg.DefaultNeighborhood(),
 	}
 }
 

@@ -9,8 +9,8 @@ import (
 
 	"github.com/labstack/echo/v4"
 
+	config "goSwitch/modules/config"
 	session "goSwitch/modules/session"
-	utils "goSwitch/modules/utils"
 )
 
 // sessionCookieOf returns the session cookie a response set, failing the test if none.
@@ -69,7 +69,7 @@ func TestSessionCookieSecureOverTLS(t *testing.T) {
 func TestSessionCookieSecureViaForwardedProto(t *testing.T) {
 	for _, trusted := range []bool{true, false} {
 		t.Run(fmt.Sprintf("trusted=%v", trusted), func(t *testing.T) {
-			app := newTestApp(t, func(c *utils.Config) { c.TrustProxyHeaders = trusted })
+			app := newTestApp(t, func(c *config.Config) { c.TrustProxyHeaders = trusted })
 
 			req := newRequest(t, http.MethodGet, app.srv.URL+"/", nil)
 			req.Header.Set(echo.HeaderXForwardedProto, "https")

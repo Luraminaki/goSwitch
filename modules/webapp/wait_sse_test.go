@@ -13,8 +13,8 @@ import (
 
 	"github.com/labstack/echo/v4"
 
+	config "goSwitch/modules/config"
 	session "goSwitch/modules/session"
-	utils "goSwitch/modules/utils"
 )
 
 // waitWatchdog bounds how long a test waits for a /wait stream to end before failing.
@@ -139,7 +139,7 @@ func TestWaitReturnsOnClientDisconnect(t *testing.T) {
 // DoS vector: past MaxWaitingConnections, /wait must refuse new streams.
 func TestWaitConnectionCapIsEnforced(t *testing.T) {
 	const maxWaiting = 2 // parked streams allowed before /wait refuses more
-	app := newTestApp(t, func(c *utils.Config) {
+	app := newTestApp(t, func(c *config.Config) {
 		c.MaxSessions = 1
 		c.MaxWaitingConnections = maxWaiting
 	})

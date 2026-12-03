@@ -15,10 +15,10 @@ import (
 
 	"github.com/labstack/echo/v4"
 
+	config "goSwitch/modules/config"
 	grid "goSwitch/modules/grid"
 	"goSwitch/modules/internal/fakeclock"
 	session "goSwitch/modules/session"
-	utils "goSwitch/modules/utils"
 )
 
 // These tests drive the real server over HTTP. They chdir to the repo root so the
@@ -74,8 +74,8 @@ type testApp struct {
 
 // validTestConfig returns the one valid configuration every HTTP test starts from,
 // logging into dir.
-func validTestConfig(dir string) utils.Config {
-	return utils.Config{
+func validTestConfig(dir string) config.Config {
+	return config.Config{
 		Port:                            "0",
 		Cheat:                           false,
 		Dim:                             3,
@@ -97,16 +97,16 @@ func validTestConfig(dir string) utils.Config {
 
 // writeTestConfig writes validTestConfig, adjusted by override when non-nil, to a temp
 // config.json and returns its path.
-func writeTestConfig(t *testing.T, override func(*utils.Config)) string {
+func writeTestConfig(t *testing.T, override func(*config.Config)) string {
 	t.Helper()
 
 	dir := t.TempDir()
-	config := validTestConfig(dir)
+	cfg := validTestConfig(dir)
 	if override != nil {
-		override(&config)
+		override(&cfg)
 	}
 
-	data, err := json.Marshal(config)
+	data, err := json.Marshal(cfg)
 	if err != nil {
 		t.Fatalf("failed to marshal test config: %v", err)
 	}
@@ -121,7 +121,7 @@ func writeTestConfig(t *testing.T, override func(*utils.Config)) string {
 
 // newTestApp starts a server built exactly like main's, with a fake session clock and
 // a fast /wait poll interval.
-func newTestApp(t *testing.T, override func(*utils.Config)) *testApp {
+func newTestApp(t *testing.T, override func(*config.Config)) *testApp {
 	t.Helper()
 
 	configPath := writeTestConfig(t, override)
@@ -262,6 +262,6 @@ func mustNotContain(t *testing.T, what, body, unwanted string) {
 }
 
 // oneSlot limits the app to a single session.
-func oneSlot(c *utils.Config) {
+func oneSlot(c *config.Config) {
 	c.MaxSessions = 1
 }

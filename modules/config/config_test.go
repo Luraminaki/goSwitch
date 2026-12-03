@@ -1,4 +1,4 @@
-package utils
+package config
 
 import (
 	"bytes"
@@ -12,67 +12,28 @@ import (
 	grid "goSwitch/modules/grid"
 )
 
-func TestBuildNeighborhoodFromConfig(t *testing.T) {
+func TestDefaultNeighborhood(t *testing.T) {
 	config := &Config{
 		ToggleSequence:          []bool{true, false, true},
 		AvailableToggleSequence: grid.SupportedPatterns,
 	}
 
-	got := BuildNeighborhoodFromConfig(config)
-	want := []int{0, 8}
-	if !slices.Equal(got, want) {
-		t.Errorf("BuildNeighborhoodFromConfig() = %v, want %v", got, want)
+	if got, want := config.DefaultNeighborhood(), []int{0, 8}; !slices.Equal(got, want) {
+		t.Errorf("DefaultNeighborhood() = %v, want %v", got, want)
 	}
 }
 
-// TestBuildNeighborhoodFromConfigShorterToggleSequence documents BuildNeighborhoodFromConfig's
-// behavior when ToggleSequence is shorter than AvailableToggleSequence -- only reachable
-// if a caller bypasses ParseJSONConfig/validateConfig (which guarantee equal lengths for
-// any Config that passes validation). It now stops at the shorter length instead of
-// panicking with an index-out-of-range.
-func TestBuildNeighborhoodFromConfigShorterToggleSequence(t *testing.T) {
+// TestDefaultNeighborhoodShorterToggleSequence pins the result when ToggleSequence is
+// shorter than AvailableToggleSequence, which only a hand-built (unvalidated) Config can
+// be: the missing entries count as off instead of panicking.
+func TestDefaultNeighborhoodShorterToggleSequence(t *testing.T) {
 	config := &Config{
-		ToggleSequence:          []bool{true}, // shorter than AvailableToggleSequence
+		ToggleSequence:          []bool{true},
 		AvailableToggleSequence: grid.SupportedPatterns,
 	}
 
-	got := BuildNeighborhoodFromConfig(config)
-	want := []int{0}
-	if !slices.Equal(got, want) {
-		t.Errorf("BuildNeighborhoodFromConfig() = %v, want %v", got, want)
-	}
-}
-
-func TestBuildToggleSequenceFromRequest(t *testing.T) {
-	got := BuildToggleSequenceFromRequest([]int{grid.PatternSelf, grid.PatternDiagonal}, grid.SupportedPatterns)
-	want := []bool{true, false, true}
-
-	if len(got) != len(want) {
-		t.Fatalf("BuildToggleSequenceFromRequest() = %v, want %v", got, want)
-	}
-	for i := range want {
-		if got[i] != want[i] {
-			t.Errorf("BuildToggleSequenceFromRequest() = %v, want %v", got, want)
-		}
-	}
-}
-
-// TestBuildToggleSequenceFromRequestSilentlyDropsUnknownValues documents
-// BuildToggleSequenceFromRequest's behavior for a neighborhood value that isn't present
-// in availableToggleSequence at all: it's simply absent from the result with no error,
-// since this function has no validation of its own (in production, ParseNeighborhood
-// already rejects such values before this is ever called).
-func TestBuildToggleSequenceFromRequestSilentlyDropsUnknownValues(t *testing.T) {
-	got := BuildToggleSequenceFromRequest([]int{grid.PatternSelf, 99}, grid.SupportedPatterns)
-	want := []bool{true, false, false}
-
-	if len(got) != len(want) {
-		t.Fatalf("BuildToggleSequenceFromRequest() = %v, want %v", got, want)
-	}
-	for i := range want {
-		if got[i] != want[i] {
-			t.Errorf("BuildToggleSequenceFromRequest() = %v, want %v", got, want)
-		}
+	if got, want := config.DefaultNeighborhood(), []int{0}; !slices.Equal(got, want) {
+		t.Errorf("DefaultNeighborhood() = %v, want %v", got, want)
 	}
 }
 
@@ -191,59 +152,61 @@ func marshalConfig(t *testing.T, config Config) []byte {
 	return data
 }
 
-func TestParseJSONConfigValidFile(t *testing.T) {
-	config := ParseJSONConfig(writeConfigFile(t, marshalConfig(t, validConfig())))
-
+func TestLoadValidFile(t *testing.T) {
+	config, err := Load(writeConfigFile(t, marshalConfig(t, validConfig())))
+	if err != nil {
+		t.Fatalf("Load() on a valid file = %v, want nil", err)
+	}
 	if config.Port != "10000" || config.Dim != 3 || config.MaxSessions != 10 {
-		t.Errorf("ParseJSONConfig() = %+v, unexpected values", config)
+		t.Errorf("Load() = %+v, unexpected values", config)
 	}
 }
 
 // TestLoadConfigRejectsUnknownKey is a regression test: a misspelled key used to be
 // ignored, silently leaving its field at the zero value or its default.
-func TestLoadConfigRejectsUnknownKey(t *testing.T) {
+func TestLoadRejectsUnknownKey(t *testing.T) {
 	data := marshalConfig(t, validConfig())
 	data = bytes.Replace(data, []byte(`"MaxSessions"`), []byte(`"MaxSession"`), 1)
 
-	_, err := loadConfig(writeConfigFile(t, data))
+	_, err := Load(writeConfigFile(t, data))
 	if err == nil || !strings.Contains(err.Error(), `unknown field "MaxSession"`) {
-		t.Fatalf("loadConfig() with a misspelled key = %v, want an unknown-field error", err)
+		t.Fatalf("Load() with a misspelled key = %v, want an unknown-field error", err)
 	}
 }
 
-func TestLoadConfigTrustProxyHeadersOverride(t *testing.T) {
+func TestLoadTrustProxyHeadersOverride(t *testing.T) {
 	path := writeConfigFile(t, marshalConfig(t, validConfig()))
 
 	t.Setenv(trustProxyHeadersEnvVar, "true")
-	config, err := loadConfig(path)
+	config, err := Load(path)
 	if err != nil || !config.TrustProxyHeaders {
-		t.Fatalf("loadConfig() with %s=true = (TrustProxyHeaders=%v, %v), want (true, nil)", trustProxyHeadersEnvVar, config.TrustProxyHeaders, err)
+		t.Fatalf("Load() with %s=true = (TrustProxyHeaders=%v, %v), want (true, nil)", trustProxyHeadersEnvVar, config.TrustProxyHeaders, err)
 	}
 
 	t.Setenv(trustProxyHeadersEnvVar, "maybe")
-	if _, err := loadConfig(path); err == nil || !strings.Contains(err.Error(), trustProxyHeadersEnvVar) {
-		t.Fatalf("loadConfig() with %s=maybe = %v, want an error naming the variable", trustProxyHeadersEnvVar, err)
+	if _, err := Load(path); err == nil || !strings.Contains(err.Error(), trustProxyHeadersEnvVar) {
+		t.Fatalf("Load() with %s=maybe = %v, want an error naming the variable", trustProxyHeadersEnvVar, err)
 	}
 }
 
-func TestLoadConfigLogLevelOverride(t *testing.T) {
+func TestLoadLogLevelOverride(t *testing.T) {
 	path := writeConfigFile(t, marshalConfig(t, validConfig()))
 
 	t.Setenv(logLevelEnvVar, "debug")
-	config, err := loadConfig(path)
+	config, err := Load(path)
 	if err != nil || config.LogLevel != "debug" {
-		t.Fatalf("loadConfig() with %s=debug = (LogLevel=%q, %v), want (\"debug\", nil)", logLevelEnvVar, config.LogLevel, err)
+		t.Fatalf("Load() with %s=debug = (LogLevel=%q, %v), want (\"debug\", nil)", logLevelEnvVar, config.LogLevel, err)
 	}
 
 	t.Setenv(logLevelEnvVar, "VERBOSE")
-	if _, err := loadConfig(path); err == nil || !strings.Contains(err.Error(), logLevelEnvVar) {
-		t.Fatalf("loadConfig() with %s=VERBOSE = %v, want an error naming the variable", logLevelEnvVar, err)
+	if _, err := Load(path); err == nil || !strings.Contains(err.Error(), logLevelEnvVar) {
+		t.Fatalf("Load() with %s=VERBOSE = %v, want an error naming the variable", logLevelEnvVar, err)
 	}
 }
 
 // TestRealConfigJSONIsValid guards the committed config.json: no other test loads it.
 func TestRealConfigJSONIsValid(t *testing.T) {
-	if _, err := loadConfig(filepath.Join("..", "..", "config.json")); err != nil {
+	if _, err := Load(filepath.Join("..", "..", "config.json")); err != nil {
 		t.Fatalf("repo-root config.json no longer loads: %v", err)
 	}
 }

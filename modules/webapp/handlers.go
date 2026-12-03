@@ -10,8 +10,8 @@ import (
 	"github.com/labstack/echo/v4"
 
 	grid "goSwitch/modules/grid"
+	logging "goSwitch/modules/logging"
 	session "goSwitch/modules/session"
-	utils "goSwitch/modules/utils"
 )
 
 // htmx request/response headers (https://htmx.org/reference/#headers).
@@ -175,7 +175,7 @@ func (wx *WebAppX) InitHTMX(c echo.Context) error {
 	// game state, so it shouldn't land in logs at a level that's likely to be enabled
 	// (and read/retained) in a production deployment.
 	if debugEnabled() {
-		slog.Debug(fmt.Sprintf("Serving session %s", sess.ID), utils.FuncAttrKey, utils.Caller())
+		slog.Debug(fmt.Sprintf("Serving session %s", sess.ID), logging.FuncAttrKey, logging.Caller())
 	}
 
 	return wx.render(c, wx.snapshot(sess, expired, okResponse))
@@ -195,12 +195,12 @@ func (wx *WebAppX) Reset(c echo.Context) error {
 
 	return wx.render(c, wx.snapshot(sess, expired, func() pageResponse {
 		sess.Dim = settings.dim
-		sess.ToggleSequence = utils.BuildToggleSequenceFromRequest(settings.neighborhood, wx.Config.AvailableToggleSequence)
+		sess.ToggleSequence = toggleSequence(settings.neighborhood, wx.Config.AvailableToggleSequence)
 		sess.Cheat = settings.cheat
 		sess.Game = grid.NewGrid(settings.dim, settings.neighborhood)
 		if debugEnabled() {
 			slog.Debug(fmt.Sprintf("Possible solution: %v\nGame Layout:\n%s", sess.Game.GetPossibleSolution(), sess.Game),
-				utils.FuncAttrKey, utils.Caller())
+				logging.FuncAttrKey, logging.Caller())
 		}
 		return okResponse()
 	}))
@@ -216,7 +216,7 @@ func (wx *WebAppX) RevertMove(c echo.Context) error {
 	return wx.render(c, wx.snapshot(sess, expired, func() pageResponse {
 		pos, ok := sess.Game.PopLastMove()
 		if !ok {
-			slog.Info(errNothingToRevert, utils.FuncAttrKey, utils.Caller())
+			slog.Info(errNothingToRevert, logging.FuncAttrKey, logging.Caller())
 			return pageResponse{Status: statusError, Error: errNothingToRevert}
 		}
 		sess.Game.Switch(pos)
@@ -241,7 +241,7 @@ func (wx *WebAppX) Switch(c echo.Context) error {
 		// Bounds-checked here, not while parsing: they depend on the session's board.
 		game := sess.Game
 		if row < 0 || row >= game.Dim || col < 0 || col >= game.Dim {
-			slog.Warn(errSwitchOutOfBounds.Error(), utils.FuncAttrKey, utils.Caller())
+			slog.Warn(errSwitchOutOfBounds.Error(), logging.FuncAttrKey, logging.Caller())
 			return paramsError(errSwitchOutOfBounds)
 		}
 		pos := game.Dim*row + col
@@ -255,7 +255,7 @@ func (wx *WebAppX) Switch(c echo.Context) error {
 // rejectParams logs a request field error and answers with the unchanged game and the
 // error.
 func (wx *WebAppX) rejectParams(c echo.Context, sess *session.Session, expired bool, err error) error {
-	slog.Warn(paramsErrorPrefix+err.Error(), utils.FuncAttrKey, utils.Caller())
+	slog.Warn(paramsErrorPrefix+err.Error(), logging.FuncAttrKey, logging.Caller())
 	return wx.render(c, wx.snapshot(sess, expired, func() pageResponse { return paramsError(err) }))
 }
 
@@ -265,5 +265,5 @@ func debugMoves(game *grid.Grid) {
 	if !debugEnabled() {
 		return
 	}
-	slog.Debug(fmt.Sprintf("Move History: %v\nGame Layout:\n%s", game.GetPreviousMoves(), game), utils.FuncAttrKey, utils.Caller())
+	slog.Debug(fmt.Sprintf("Move History: %v\nGame Layout:\n%s", game.GetPreviousMoves(), game), logging.FuncAttrKey, logging.Caller())
 }

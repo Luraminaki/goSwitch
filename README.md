@@ -162,7 +162,7 @@ If a client comes back with a cookie for a session that's since been purged (evi
 
 ## LOGGING
 
-All server output goes through the standard `log/slog` package with a custom handler (in `utils.SetupLogging`), formatted as:
+All server output goes through the standard `log/slog` package with a custom handler (in `logging.Setup`, `modules/logging`), formatted as:
 
 ```
 [2006-01-02 15:04:05,000] [pid] [name] [LEVEL]: funcName -- message
@@ -192,7 +192,7 @@ as well as `LogFilePath` on the instance's ephemeral disk.
 go test ./...
 ```
 
-Unit tests live next to each package (`grid`, `session`, `template`, `utils`); the HTTP tests in
+Unit tests live next to each package (`config`, `grid`, `logging`, `session`, `template`); the HTTP tests in
 `modules/webapp` start the real server (same routes, middleware and templates) and drive it over
 HTTP: gameplay, per-client session isolation, cookies, the capacity/waiting room and its SSE
 stream, rate limiting, security headers and cross-origin refusal, plus regression tests for

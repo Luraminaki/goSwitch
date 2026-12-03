@@ -12,7 +12,7 @@ import (
 
 	"github.com/labstack/echo/v4"
 
-	utils "goSwitch/modules/utils"
+	config "goSwitch/modules/config"
 )
 
 // slowRefill is a rate so low no token comes back during a test: after the burst of
@@ -20,7 +20,7 @@ import (
 const slowRefill = 0.001
 
 // oneRequestBudget allows each client IP a single request per test.
-func oneRequestBudget(c *utils.Config) {
+func oneRequestBudget(c *config.Config) {
 	c.RateLimitRequestsPerSecond = slowRefill
 	c.RateLimitBurst = 1
 }
@@ -61,7 +61,7 @@ func TestRateLimitKeysOnForwardedForOnlyWhenTrusted(t *testing.T) {
 		{trusted: false, wantSecond: http.StatusTooManyRequests},
 	} {
 		t.Run(fmt.Sprintf("trusted=%v", tc.trusted), func(t *testing.T) {
-			app := newTestApp(t, func(c *utils.Config) {
+			app := newTestApp(t, func(c *config.Config) {
 				oneRequestBudget(c)
 				c.TrustProxyHeaders = tc.trusted
 			})

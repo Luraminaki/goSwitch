@@ -5,6 +5,7 @@ package webapp
 import (
 	"context"
 	"io"
+	"log"
 	"log/slog"
 	"net/http"
 	"sync/atomic"
@@ -14,9 +15,10 @@ import (
 	"github.com/labstack/echo/v4/middleware"
 	"golang.org/x/time/rate"
 
+	config "goSwitch/modules/config"
+	logging "goSwitch/modules/logging"
 	session "goSwitch/modules/session"
 	template "goSwitch/modules/template"
-	utils "goSwitch/modules/utils"
 )
 
 // Server timeouts: ReadHeaderTimeout stops slow-header (Slowloris) clients from holding
@@ -42,7 +44,7 @@ var securityHeaders = middleware.SecureConfig{
 // debugEnabled reports whether Debug-level logging is actually enabled, so callers can
 // skip building an expensive message (a Sprintf over a whole map/slice, or a full O(N^2)
 // board string) when it would just be discarded. Deliberately doesn't call
-// utils.Caller() itself -- that must stay called directly at each real log call site,
+// logging.Caller() itself -- that must stay called directly at each real log call site,
 // or its hardcoded stack-frame skip count would silently point at the wrong frame.
 func debugEnabled() bool {
 	return slog.Default().Enabled(context.Background(), slog.LevelDebug)
@@ -51,7 +53,7 @@ func debugEnabled() bool {
 // STRUCTS
 
 type WebAppX struct {
-	Config   *utils.Config
+	Config   *config.Config
 	Sessions *session.Manager
 	Server   *echo.Echo
 	Version  string
@@ -76,8 +78,15 @@ type WebAppX struct {
 // WebApp
 
 func NewWebApp(configPath string) *WebAppX {
-	config := utils.ParseJSONConfig(configPath)
-	logCloser := utils.SetupLogging(&config)
+	cfg, err := config.Load(configPath)
+	if err != nil {
+		log.Fatal("Error when loading config: ", err.Error())
+	}
+	// Load validated LogLevel, so this cannot fail.
+	level, _ := logging.ParseLevel(cfg.LogLevel)
+	logCloser := logging.Setup(logging.Options{
+		FilePath: cfg.LogFilePath, MaxSizeMB: cfg.LogMaxSizeMB, MaxBackups: cfg.LogMaxBackups, Level: level,
+	})
 
 	server := echo.New()
 	// No WriteTimeout: it would cut /wait's long-lived SSE streams.
@@ -88,7 +97,7 @@ func NewWebApp(configPath string) *WebAppX {
 	// when explicitly told we're behind a real reverse proxy (Config.TrustProxyHeaders);
 	// ExtractIPFromXFFHeader's defaults (trust loopback/link-local/private-net) are
 	// exactly right for a PaaS edge proxy on a private network, e.g. Render's.
-	if config.TrustProxyHeaders {
+	if cfg.TrustProxyHeaders {
 		server.IPExtractor = echo.ExtractIPFromXFFHeader()
 	} else {
 		server.IPExtractor = echo.ExtractIPDirect()
@@ -104,8 +113,8 @@ func NewWebApp(configPath string) *WebAppX {
 	server.Use(middleware.BodyLimit("1M"))
 	server.Use(middleware.RateLimiter(middleware.NewRateLimiterMemoryStoreWithConfig(
 		middleware.RateLimiterMemoryStoreConfig{
-			Rate:  rate.Limit(config.RateLimitRequestsPerSecond),
-			Burst: config.RateLimitBurst,
+			Rate:  rate.Limit(cfg.RateLimitRequestsPerSecond),
+			Burst: cfg.RateLimitBurst,
 		},
 	)))
 	server.File("/favicon.ico", "webui/favicon.ico")
@@ -117,12 +126,12 @@ func NewWebApp(configPath string) *WebAppX {
 	template.NewTemplateRenderer(server, "webui/*.html")
 
 	webApp := &WebAppX{
-		Config:    &config,
-		Sessions:  session.NewManager(&config, time.Now),
+		Config:    &cfg,
+		Sessions:  session.NewManager(&cfg, time.Now),
 		Server:    server,
 		LogCloser: logCloser,
 
-		waitPollInterval: time.Duration(config.SessionWaitCheckIntervalSeconds) * time.Second,
+		waitPollInterval: time.Duration(cfg.SessionWaitCheckIntervalSeconds) * time.Second,
 	}
 
 	return webApp

@@ -1,4 +1,4 @@
-package utils
+package logging
 
 import (
 	"bytes"
@@ -31,7 +31,7 @@ func useDefaultHandler(t *testing.T, h slog.Handler) {
 	slog.SetDefault(slog.New(h))
 }
 
-func TestParseLogLevel(t *testing.T) {
+func TestParseLevel(t *testing.T) {
 	tests := []struct {
 		in      string
 		want    slog.Level
@@ -49,12 +49,12 @@ func TestParseLogLevel(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.in, func(t *testing.T) {
-			got, err := ParseLogLevel(tt.in)
+			got, err := ParseLevel(tt.in)
 			if (err != nil) != tt.wantErr {
-				t.Fatalf("ParseLogLevel(%q) error = %v, wantErr %v", tt.in, err, tt.wantErr)
+				t.Fatalf("ParseLevel(%q) error = %v, wantErr %v", tt.in, err, tt.wantErr)
 			}
 			if err == nil && got != tt.want {
-				t.Errorf("ParseLogLevel(%q) = %v, want %v", tt.in, got, tt.want)
+				t.Errorf("ParseLevel(%q) = %v, want %v", tt.in, got, tt.want)
 			}
 		})
 	}
@@ -175,24 +175,16 @@ func TestPrettyHandlerWithEmptyAttrsOrGroupAreNoOps(t *testing.T) {
 	}
 }
 
-// TestSetupLoggingWritesToConfiguredFile is a direct (non-integration) test of
-// SetupLogging itself: it should create/rotate LogFilePath, honor LogLevel, and return
-// an io.Closer that actually releases the file handle.
-func TestSetupLoggingWritesToConfiguredFile(t *testing.T) {
+// TestSetupWritesToConfiguredFile checks Setup creates the configured file, honors the
+// level, and returns an io.Closer that actually releases the file handle.
+func TestSetupWritesToConfiguredFile(t *testing.T) {
 	dir := t.TempDir()
 	logPath := filepath.Join(dir, "test.log")
 
-	config := &Config{
-		LogFilePath:   logPath,
-		LogMaxSizeMB:  5,
-		LogMaxBackups: 3,
-		LogLevel:      "WARN",
-	}
-
 	restoreDefaultLogger(t)
-	closer := SetupLogging(config)
+	closer := Setup(Options{FilePath: logPath, MaxSizeMB: 5, MaxBackups: 3, Level: slog.LevelWarn})
 
-	slog.Info("this should be suppressed by LogLevel=WARN")
+	slog.Info("this should be suppressed by level WARN")
 	slog.Warn("this should reach the file")
 
 	if err := closer.Close(); err != nil {
@@ -201,12 +193,12 @@ func TestSetupLoggingWritesToConfiguredFile(t *testing.T) {
 
 	data, err := os.ReadFile(logPath) //nolint:gosec // logPath is built from t.TempDir() in this test, not attacker-controlled
 	if err != nil {
-		t.Fatalf("SetupLogging did not create the configured log file: %v", err)
+		t.Fatalf("Setup did not create the configured log file: %v", err)
 	}
 
 	content := string(data)
 	if strings.Contains(content, "this should be suppressed") {
-		t.Errorf("log file contains a DEBUG/INFO line despite LogLevel=WARN, got: %s", content)
+		t.Errorf("log file contains a DEBUG/INFO line despite level WARN, got: %s", content)
 	}
 	if !strings.Contains(content, "this should reach the file") {
 		t.Errorf("log file is missing the expected WARN line, got: %s", content)

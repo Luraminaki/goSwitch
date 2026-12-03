@@ -13,8 +13,8 @@ import (
 
 	"github.com/labstack/echo/v4"
 
+	logging "goSwitch/modules/logging"
 	session "goSwitch/modules/session"
-	utils "goSwitch/modules/utils"
 )
 
 // sseKeepAlive is an SSE comment line: clients ignore it, but it keeps idle-connection
@@ -33,7 +33,7 @@ func (wx *WebAppX) Wait(c echo.Context) error {
 
 	if wx.waitingConns.Add(1) > int32(wx.Config.MaxWaitingConnections) { //nolint:gosec // MaxWaitingConnections is validated >= 1 at startup, never near int32's range
 		wx.waitingConns.Add(-1)
-		slog.Warn("Wait -- rejected: too many concurrent waiting connections", utils.FuncAttrKey, utils.Caller())
+		slog.Warn("Wait -- rejected: too many concurrent waiting connections", logging.FuncAttrKey, logging.Caller())
 		return c.NoContent(http.StatusServiceUnavailable)
 	}
 	defer wx.waitingConns.Add(-1)
@@ -78,13 +78,13 @@ func (wx *WebAppX) sendReady(c echo.Context, sess *session.Session) {
 
 	var buf bytes.Buffer
 	if err := c.Echo().Renderer.Render(&buf, "game", state, c); err != nil {
-		slog.Error(fmt.Sprintf("Wait -- rendering the ready event failed: %v", err), utils.FuncAttrKey, utils.Caller())
+		slog.Error(fmt.Sprintf("Wait -- rendering the ready event failed: %v", err), logging.FuncAttrKey, logging.Caller())
 		return
 	}
 
 	resp := c.Response()
 	if err := writeSSEEvent(resp, "ready", buf.String()); err != nil {
-		slog.Warn(fmt.Sprintf("Wait -- failed writing SSE event (client likely disconnected): %v", err), utils.FuncAttrKey, utils.Caller())
+		slog.Warn(fmt.Sprintf("Wait -- failed writing SSE event (client likely disconnected): %v", err), logging.FuncAttrKey, logging.Caller())
 		return
 	}
 	resp.Flush()

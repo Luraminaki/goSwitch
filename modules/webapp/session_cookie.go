@@ -12,8 +12,8 @@ import (
 
 	"github.com/labstack/echo/v4"
 
+	logging "goSwitch/modules/logging"
 	session "goSwitch/modules/session"
-	utils "goSwitch/modules/utils"
 )
 
 const sessionCookieName = "goswitch_sid"
@@ -75,7 +75,7 @@ func (wx *WebAppX) withSession(c echo.Context) (sess *session.Session, expired b
 	sess, ok, expired := wx.Sessions.Claim(id)
 	if !ok {
 		wx.setSessionCookie(c, id, wx.Config.SessionTTLSeconds)
-		slog.Info("Client waiting for a session slot", utils.FuncAttrKey, utils.Caller())
+		slog.Info("Client waiting for a session slot", logging.FuncAttrKey, logging.Caller())
 		return nil, false, true, wx.render(c, wx.waitState())
 	}
 
@@ -92,7 +92,7 @@ func (wx *WebAppX) withSession(c echo.Context) (sess *session.Session, expired b
 func (wx *WebAppX) startVisit(c echo.Context) error {
 	id, err := session.NewID()
 	if err != nil {
-		slog.Error(fmt.Sprintf("session.NewID failed: %v", err), utils.FuncAttrKey, utils.Caller())
+		slog.Error(fmt.Sprintf("session.NewID failed: %v", err), logging.FuncAttrKey, logging.Caller())
 		return c.NoContent(http.StatusInternalServerError)
 	}
 
