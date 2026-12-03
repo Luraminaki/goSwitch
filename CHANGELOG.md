@@ -15,7 +15,12 @@ binary at build time -- it's also shown as a badge in the running app.
   to v0.63.0 (with `x/crypto`, `x/sys` and `x/text` as they require). `go.mod`'s `go` line now
   reads `1.26.0`: the updated modules declare that three-part form, which the bare `1.26`
   ranks below.
+- **How to Play:** a help dialog that works without JavaScript.
+- **Move History:** switching a square again now takes it off the list instead of adding it
+  twice (the two switches cancel out).
+- **CI:** `govulncheck` is pinned to v1.10.0 instead of `@latest`.
 
+## 0.6.0-alpha
 
 Full-codebase review (89 findings, triaged Critical -> High -> Medium -> Low/Info)
 and a CI toolchain fix, in that order:
