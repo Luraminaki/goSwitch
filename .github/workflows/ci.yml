@@ -28,13 +28,12 @@ jobs:
       # setup-go writes GOTOOLCHAIN=local into $GITHUB_ENV as part of the step above
       # (to stop Go's own toolchain auto-switching from "fighting" the version it just
       # installed), which persists to every later step and silently overrides go.mod's
-      # `toolchain go1.26.5` line -- a plain job/workflow-level `env:` can't win against
-      # this, since GITHUB_ENV writes from an earlier step take precedence over those.
-      # setup-go had only 1.26.4 cataloged, missing the crypto/tls fix 1.26.5 has for
-      # GO-2026-5856, so govulncheck correctly failed against the unpatched stdlib this
-      # produced. Re-exporting GOTOOLCHAIN=auto here, after setup-go's own write, lets
-      # go.mod's toolchain line be the real source of truth again, matching every local
-      # dev environment.
+      # `toolchain` line -- a plain job/workflow-level `env:` can't win against this,
+      # since GITHUB_ENV writes from an earlier step take precedence over those. If
+      # setup-go's catalog lags behind that patch, the build (and govulncheck) would run
+      # on an older, possibly vulnerable stdlib. Re-exporting GOTOOLCHAIN=auto here,
+      # after setup-go's own write, makes go.mod's toolchain line the source of truth
+      # again, matching every local dev environment.
       - name: Allow go.mod's toolchain directive to upgrade the patch version
         run: echo "GOTOOLCHAIN=auto" >> "$GITHUB_ENV"
 

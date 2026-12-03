@@ -19,7 +19,7 @@ Platform-specific setup for building and running goSwitch. See [README.md](READM
 
 ## REQUIREMENTS
 
-- Go **1.25** or newer (pinned in [go.mod](go.mod))
+- Go **1.26** or newer ([go.mod](go.mod) asks for 1.26.0 and pins the `go1.26.11` toolchain, which a newer `go` command downloads by itself)
 - Git (to clone the repository)
 - No JavaScript toolchain, no Node, no database -- the whole stack is the Go standard library, [Echo](https://echo.labstack.com/), and [htmx](https://htmx.org/) served as a static asset.
 
@@ -61,10 +61,10 @@ cd goSwitch
 The version shipped in `apt` lags behind upstream, so prefer the official tarball:
 
 ```sh
-curl -fsSLO https://go.dev/dl/go1.25.0.linux-amd64.tar.gz
+curl -fsSLO https://go.dev/dl/go1.26.11.linux-amd64.tar.gz
 sudo rm -rf /usr/local/go
-sudo tar -C /usr/local -xzf go1.25.0.linux-amd64.tar.gz
-rm go1.25.0.linux-amd64.tar.gz
+sudo tar -C /usr/local -xzf go1.26.11.linux-amd64.tar.gz
+rm go1.26.11.linux-amd64.tar.gz
 ```
 
 Add Go to your `PATH` (append to `~/.bashrc` or `~/.profile`, then restart your shell):
@@ -110,10 +110,10 @@ Or build a standalone executable:
 go build
 ```
 
-This produces `goSwitch` (or `goSwitch.exe` on Windows) in the current directory, runnable directly. Either way, the app reads [config.json](config.json) from the current working directory at startup, so run it from the repository root (or ship `config.json` alongside the executable).
+This produces `goSwitch` (or `goSwitch.exe` on Windows) in the current directory, runnable directly. Either way, the app reads [config.json](config.json) and the page templates and assets under `webui/` from the current working directory, and writes its rotating log under `./logs/` (the `LogFilePath` default, created if missing) -- so run it from the repository root, or ship `config.json` and `webui/` alongside the executable.
 
 Once running, open [http://localhost:10000](http://localhost:10000) (or whatever `Port` you configured).
 
 ## CONFIGURATION FILE
 
-All limits and defaults live in [config.json](config.json) -- see the [README's CONFIGURATION section](README.md#configuration) for what each key controls. Edit it and restart the app to apply changes (invalid values, e.g. a `Dim` outside `[2, 5]`, are rejected at startup with an explanatory error instead of failing silently).
+All limits and defaults live in [config.json](config.json) -- see the [README's CONFIGURATION section](README.md#configuration) for what each key controls. Edit it and restart the app to apply changes: invalid values (e.g. a `Dim` outside `[2, 5]`) and unknown or misspelled keys are rejected at startup with an error naming the key, instead of failing silently. `GOSWITCH_TRUST_PROXY_HEADERS` and `GOSWITCH_LOG_LEVEL` override the file's `TrustProxyHeaders` and `LogLevel` without editing it.

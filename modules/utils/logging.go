@@ -26,7 +26,7 @@ const loggerName = "goSwitch"
 const FuncAttrKey = "func"
 
 // Caller returns the calling function's fully-qualified name, for passing as the
-// "func" attribute to slog calls, e.g. slog.Info(msg, "func", utils.Caller()).
+// FuncAttrKey attribute to slog calls, e.g. slog.Info(msg, utils.FuncAttrKey, utils.Caller()).
 func Caller() string {
 	pc := make([]uintptr, 1)
 	n := runtime.Callers(2, pc) // skip [Callers, Caller itself] -> Caller's own caller

@@ -18,7 +18,34 @@ binary at build time -- it's also shown as a badge in the running app.
 - **How to Play:** a help dialog that works without JavaScript.
 - **Move History:** switching a square again now takes it off the list instead of adding it
   twice (the two switches cancel out).
-- **CI:** `govulncheck` is pinned to v1.10.0 instead of `@latest`.
+- **CI:** `govulncheck` is pinned to v1.10.0 instead of `@latest`; tests run under the race
+  detector; golangci-lint also enforces complexity, function and file size limits.
+- **Unwinnable boards:** settings that can only deal unwinnable boards are refused -- a pattern
+  selection with nothing enabled (in `config.json` or `/reset`), and all three patterns on a
+  2x2 board, where every switch flips all four squares. Such a board used to be dealt with an
+  empty "solution".
+- **Sessions:** a visit without the session cookie no longer takes a slot: it gets the cookie
+  and a page shell that fetches the board, so crawlers, health checks and cookieless clients
+  can't fill the server. Cookies that aren't a server-issued ID are ignored.
+- **Sessions:** a session past `SessionTTLSeconds` is replaced on its next request (with the
+  expiry notice) instead of being kept until the server is full, and the session cookie
+  always carries a `Max-Age` (it was dropped with under a second left).
+- **Waiting room:** a player whose session lapsed while the server was full got stuck on the
+  "All Tables Are Busy" page after their next click; the page now reloads into a working
+  waiting room. `/wait` sends its headers at once and a keep-alive ping on every recheck,
+  and open `/wait` streams close immediately on shutdown.
+- **htmx:** moves, resets and undos now return just the game fragment instead of the whole page.
+- **New route:** `GET /healthz` answers `200 ok` without creating a session, for uptime checks.
+- **Security:** security headers on every response (`Content-Security-Policy`,
+  `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`); cross-site `POST`s are
+  refused with `403`; the server has read-header and idle timeouts; unknown keys in
+  `config.json` are rejected at startup.
+- **Logging:** `config.json` ships `LogLevel` `INFO` (was `DEBUG`, which logged session IDs);
+  the new `GOSWITCH_LOG_LEVEL` environment variable overrides it.
+- **Performance:** dealing a board takes 8 to 23 times less time and 14 to 22 times less
+  memory, and a switch no longer allocates.
+- **How to Play:** clearer wording on how repeated switches leave the history and on the cheat,
+  which needs a Reset and shows the solution as dealt.
 
 ## 0.6.0-alpha
 

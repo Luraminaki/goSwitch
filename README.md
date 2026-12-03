@@ -29,8 +29,10 @@ for the full version history.
   - [TL;DR](#tldr)
   - [INSTALL AND RUN](#install-and-run)
   - [CONFIGURATION](#configuration)
+  - [ROUTES](#routes)
   - [SESSIONS](#sessions)
   - [LOGGING](#logging)
+  - [DEPLOYING ON RENDER](#deploying-on-render)
   - [TESTING](#testing)
   - [DEVELOPMENT](#development)
   - [PYTHON DRAFT](#python-draft)
@@ -59,39 +61,94 @@ To compile an executable instead:
 go build
 ```
 
+The executable reads `config.json`, the templates and assets under `webui/` from its
+working directory, and writes its log to `LogFilePath` (`./logs/` by default) -- run it
+from the repository root, or ship `config.json` and `webui/` alongside it.
+
 ## CONFIGURATION
 
 Everything is driven by [config.json](config.json), read once at startup:
 
 | Key                               | Meaning                                                                                   |
-|------------------------------------|--------------------------------------------------------------------------------------------|
-| `Port`                              | TCP port the server listens on                                                             |
-| `Cheat`                             | Default: reveal the winning combination in a new session                                   |
-| `Dim`                               | Default grid size (`N x N`), also the bound for the in-game grid-size field (`[2, 5]`)      |
-| `ToggleSequence`                    | Default pattern selection, parallel to `AvailableToggleSequence`                            |
-| `AvailableToggleSequence`           | The full set of selectable neighborhood patterns (`0`: self, `4`: plus-shaped, `8`: diagonals) |
-| `MaxSessions`                       | Max number of concurrent per-client sessions                                               |
-| `SessionTTLSeconds`                 | Absolute max lifetime of a session, from creation                                          |
-| `SessionIdleTimeoutSeconds`         | Max inactivity a session can accrue once `MaxSessions` is reached (see [SESSIONS](#sessions)) |
-| `SessionWaitCheckIntervalSeconds`   | How often a waiting client is silently re-checked for a freed-up slot                       |
-| `LogFilePath`                       | Path to the rotating log file (see [LOGGING](#logging))                                    |
-| `LogMaxSizeMB`                      | Max size (MB) a log file reaches before it's rotated                                       |
-| `LogMaxBackups`                     | Max number of rotated log files kept around                                                |
-| `LogLevel`                          | Minimum level logged: `DEBUG`, `INFO`, `WARN`, or `ERROR`                                   |
-| `RateLimitRequestsPerSecond`        | Sustained requests/second allowed per client IP                                            |
-| `RateLimitBurst`                    | Max requests a single client IP can burst above the sustained rate                          |
-| `TrustProxyHeaders`                 | Whether to trust `X-Forwarded-For`/`X-Forwarded-Proto` (see below)                          |
+|-----------------------------------|-------------------------------------------------------------------------------------------|
+| `Port`                            | TCP port the server listens on (`0` lets the OS pick one)                                 |
+| `Cheat`                           | Default: reveal the winning combination in a new session                                  |
+| `Dim`                             | Default grid size (`N x N`) for a new session, in `[2, 5]` -- the same range the in-game grid-size field accepts |
+| `ToggleSequence`                  | Default pattern selection, parallel to `AvailableToggleSequence`                          |
+| `AvailableToggleSequence`         | The full set of selectable neighborhood patterns (`0`: self, `4`: plus-shaped, `8`: diagonals) |
+| `MaxSessions`                     | Max number of concurrent per-client sessions                                              |
+| `SessionTTLSeconds`               | Absolute max lifetime of a session, from creation                                         |
+| `SessionIdleTimeoutSeconds`       | Max inactivity a session can accrue once `MaxSessions` is reached (see [SESSIONS](#sessions)) |
+| `SessionWaitCheckIntervalSeconds` | How often a waiting client is re-checked for a freed-up slot (and pinged over SSE)        |
+| `MaxWaitingConnections`           | Max number of clients waiting for a slot at once (open `/wait` streams); more get `503`   |
+| `LogFilePath`                     | Path to the rotating log file (see [LOGGING](#logging))                                   |
+| `LogMaxSizeMB`                    | Max size (MB) a log file reaches before it's rotated                                      |
+| `LogMaxBackups`                   | Max number of rotated log files kept around                                               |
+| `LogLevel`                        | Minimum level logged: `DEBUG`, `INFO`, `WARN` (or `WARNING`), or `ERROR`, case-insensitive. Ships as `INFO`: `DEBUG` logs session IDs |
+| `RateLimitRequestsPerSecond`      | Sustained requests/second allowed per client IP                                           |
+| `RateLimitBurst`                  | Max requests a single client IP can burst above the sustained rate                        |
+| `TrustProxyHeaders`               | Whether to trust `X-Forwarded-For`/`X-Forwarded-Proto` (see below)                        |
+
+The file is validated at startup, which stops with an error naming the offending key when:
+
+- a key is unknown (e.g. misspelled) or the JSON is malformed;
+- `Port` is not a number in `[0, 65535]`, or `Dim` is outside `[2, 5]`;
+- `AvailableToggleSequence` is empty, holds a value other than `0`, `4`, `8`, or a duplicate;
+- `ToggleSequence` doesn't have one entry per `AvailableToggleSequence` value, or enables none
+  of them (every switch would be a no-op);
+- the default `Dim` and patterns can't deal a puzzle: on a 2x2 board, `0`, `4` and `8` together
+  flip all four squares on every switch;
+- `MaxSessions`, `SessionTTLSeconds`, `SessionWaitCheckIntervalSeconds`,
+  `MaxWaitingConnections`, `LogMaxSizeMB`, `LogMaxBackups` or `RateLimitBurst` is below 1;
+- `SessionIdleTimeoutSeconds` is outside `[1, SessionTTLSeconds]`;
+- `LogFilePath` is empty, `LogLevel` is unknown, or `RateLimitRequestsPerSecond` isn't > 0.
+
+Two environment variables override the file per deployment, without editing it:
+
+| Variable                       | Overrides           | Accepted values                                         |
+|--------------------------------|---------------------|---------------------------------------------------------|
+| `GOSWITCH_TRUST_PROXY_HEADERS` | `TrustProxyHeaders` | anything Go's `strconv.ParseBool` reads (`true`, `false`, `1`, `0`...) |
+| `GOSWITCH_LOG_LEVEL`           | `LogLevel`          | the `LogLevel` values above                             |
+
+An invalid value stops startup with an error naming the variable.
 
 `TrustProxyHeaders` should stay `false` for a bare `go run .`/direct-exposed deployment (the
 default) -- otherwise a direct client could spoof those headers to dodge the per-IP rate limit
 or force the session cookie's `Secure` flag off over an actual TLS connection. Deployments that
 really do sit behind a reverse proxy that sets those headers (e.g. Render's edge) should set it
-to `true` via the `GOSWITCH_TRUST_PROXY_HEADERS` environment variable rather than editing the
-committed `config.json`, so the same file works correctly for both local dev and production.
+to `true` via `GOSWITCH_TRUST_PROXY_HEADERS` rather than editing the committed `config.json`, so
+the same file works correctly for both local dev and production.
+
+## ROUTES
+
+| Method | Path                  | What it does                                                                     |
+|--------|-----------------------|----------------------------------------------------------------------------------|
+| `GET`  | `/`                   | The game page (or the waiting room when every slot is taken)                     |
+| `POST` | `/switch?row=R&col=C` | Switch the square at row `R`, column `C`                                         |
+| `POST` | `/reset`              | Deal a new board; form fields `dim`, `neighborhood` (repeatable), `cheat` (`1` to enable) |
+| `POST` | `/revert`             | Undo the last move in the history                                                |
+| `GET`  | `/wait`               | Server-Sent Events stream for a waiting client: `: ping` comments, then one `ready` event carrying the game |
+| `GET`  | `/healthz`            | `200 ok`, for uptime checks; touches no session and sets no cookie               |
+| `GET`  | `/assets/*`, `/favicon.ico` | Stylesheets (`style.css`, `help.css`), vendored htmx and its SSE extension, icon |
+
+Requests sent by htmx (`HX-Request: true`) get the game fragment rather than the whole page,
+or `HX-Refresh: true` when they have to wait, so the browser reloads into the waiting room.
+
+Every response carries `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
+`Referrer-Policy: same-origin` and a same-origin-only `Content-Security-Policy`. `POST`s a
+browser marks as cross-site (`Sec-Fetch-Site`, or an `Origin` that isn't the site's own) are
+refused with `403`; bodies over 1 MB get `413`; a client IP over its rate limit gets `429`.
 
 ## SESSIONS
 
 Each client gets its own isolated grid, tracked via a cookie, capped at `MaxSessions` concurrent players.
+
+A slot is only taken by a request that sends the cookie back. A first visit (or a cookie that
+isn't one the server could have issued) gets a fresh cookie and a page shell whose htmx request
+then fetches the board -- invisible in a browser, while crawlers, health checks and other clients
+that never return the cookie never take a slot. The cookie's `Max-Age` follows the session's
+remaining lifetime, and a session past `SessionTTLSeconds` is replaced on the player's next
+request.
 
 Purging is lazy: nothing is evicted while there's a free slot. Only when a new client shows up and every slot is taken does the server look for something to reclaim, in order:
 
@@ -113,19 +170,65 @@ All server output goes through the standard `log/slog` package with a custom han
 
 i.e. the Python `logging` module's classic `"[%(asctime)s] [%(process)s] [%(name)s] [%(levelname)s]: %(funcName)s -- %(message)s"`. Lines are written to both stdout and a rotating file at `LogFilePath`, via [lumberjack](https://github.com/natefinch/lumberjack). Once a log file reaches `LogMaxSizeMB`, it's rotated; once more than `LogMaxBackups` rotated files have piled up, the oldest is deleted. The log directory is created automatically if it doesn't exist. Only lines at or above `LogLevel` are emitted.
 
+## DEPLOYING ON RENDER
+
+goSwitch runs on [Render](https://render.com/) as a native Go web service, no Docker needed:
+
+1. New **Web Service** from this repository, runtime **Go**.
+2. **Build command:** `go build -o goSwitch .` -- **Start command:** `./goSwitch`. The service
+   starts from the repository root, so `config.json` and `webui/` are where the binary expects
+   them.
+3. **Environment:** `GOSWITCH_TRUST_PROXY_HEADERS=true` (Render's edge terminates TLS and sets
+   `X-Forwarded-For`/`-Proto`); optionally `GOSWITCH_LOG_LEVEL`.
+4. **Health check path:** `/healthz`.
+
+goSwitch listens on `config.json`'s `Port` (`10000`) and does not read Render's `PORT`
+variable, so leave `PORT` at Render's default of `10000`. Logs go to stdout (Render's log view)
+as well as `LogFilePath` on the instance's ephemeral disk.
+
 ## TESTING
 
 ```sh
 go test ./...
 ```
 
-Covers unit tests per package (`grid`, `utils`, `session`, `template`) plus integration tests at the repo root (`main_test.go`) that spin up the real server and drive it over HTTP: full gameplay flow, per-client session isolation, the capacity/idle-timeout/SSE-waiting-room path, rate limiting, the session-expiry notice, and regression tests for two previously-fixed bugs (a crash on malformed requests, and a reflected-XSS in error messages).
+Unit tests live next to each package (`grid`, `session`, `template`, `utils`); the HTTP tests in
+`modules/webapp` start the real server (same routes, middleware and templates) and drive it over
+HTTP: gameplay, per-client session isolation, cookies, the capacity/waiting room and its SSE
+stream, rate limiting, security headers and cross-origin refusal, plus regression tests for
+previously fixed bugs. Session time and the `/wait` recheck interval are injected, so nothing
+sleeps and the suite runs in well under a second. CI runs it under the race detector
+(`go test -race ./...`, which needs cgo).
 
 ## DEVELOPMENT
 
-CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs on every push/PR: `gofmt` check, `go build`, `go vet`, `go test ./...`, and [golangci-lint](https://golangci-lint.run/) (config: [.golangci.yml](.golangci.yml)). [Dependabot](.github/dependabot.yml) keeps `go.mod` and the CI Actions themselves up to date automatically (the vendored, self-hosted JS in `webui/assets/` isn't Go-module-tracked, so that still needs an occasional manual check upstream).
+CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs on every push/PR: a `gofmt` check,
+`go mod verify`, `go build ./...`, `go vet ./...`, `go test -race ./...`,
+[govulncheck](https://go.dev/doc/security/vuln/) v1.10.0 and
+[golangci-lint](https://golangci-lint.run/) v2.12.2 (config: [.golangci.yml](.golangci.yml),
+which also caps functions at cyclomatic complexity 10 and 50 lines and files at 500 lines).
+[Dependabot](.github/dependabot.yml) keeps `go.mod` and the CI Actions themselves up to date
+automatically (the vendored, self-hosted JS in `webui/assets/` isn't Go-module-tracked, so that
+still needs an occasional manual check upstream).
 
-The server shuts down gracefully on `SIGINT`/`SIGTERM` (or Ctrl+C): in-flight requests get up to 10 seconds to finish before the listener is forced closed.
+The same checks locally, after installing the pinned tools once:
+
+```sh
+go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
+go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.12.2
+
+gofmt -l .                # must print nothing
+go mod verify
+go build ./...
+go vet ./...
+go test -race ./...
+govulncheck ./...
+golangci-lint run
+```
+
+The server shuts down gracefully on `SIGINT`/`SIGTERM` (or Ctrl+C): open `/wait` streams end
+at once, and other in-flight requests get up to 10 seconds to finish before the listener is
+forced closed.
 
 ## PYTHON DRAFT
 
