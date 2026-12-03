@@ -82,6 +82,7 @@ func TestStaticAssetsAreServed(t *testing.T) {
 	for path, contentType := range map[string]string{
 		"/favicon.ico":        "image/vnd.microsoft.icon",
 		"/assets/style.css":   "text/css; charset=utf-8",
+		"/assets/help.css":    "text/css; charset=utf-8",
 		"/assets/htmx.min.js": "text/javascript; charset=utf-8",
 		"/assets/sse.min.js":  "text/javascript; charset=utf-8",
 	} {

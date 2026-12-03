@@ -17,13 +17,29 @@ linters:
     - wastedassign
     - contextcheck
     - misspell
+    # Size and complexity limits: functions at most cyclomatic complexity 10 and 50
+    # lines, files at most 500 lines (tests included), no copy-pasted blocks.
+    - gocyclo
+    - funlen
+    - dupl
+    - unused
+  settings:
+    gocyclo:
+      min-complexity: 10
+    funlen:
+      lines: 50
+      statements: -1
+    revive:
+      # Listing a rule below would otherwise replace revive's default rule set.
+      enable-default-rules: true
+      rules:
+        - name: file-length-limit
+          arguments: [{max: 500, skipComments: false, skipBlankLines: false}]
   exclusions:
     rules:
-      # This project deliberately writes no comments unless the WHY is
-      # non-obvious (see CLAUDE guidance) -- revive's doc-comment rules fight
-      # that style. Its other checks (var-naming, etc.) still apply. Anchored to the
-      # "rule-name: message" prefix golangci-lint reports (not a bare substring match):
-      # "exported" alone would also swallow the unrelated unexported-return and
+      # Doc-comment rules are off until every exported name is documented. Anchored to
+      # the "rule-name: message" prefix golangci-lint reports (not a bare substring
+      # match): "exported" alone would also swallow the unrelated unexported-return and
       # unexported-naming rules, since "exported" is a substring of "unexported".
       - linters: [revive]
         text: "^(exported|package-comments):"
