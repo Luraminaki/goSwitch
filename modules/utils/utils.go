@@ -73,35 +73,53 @@ type Config struct {
 // value without needing a separate config file per environment.
 const trustProxyHeadersEnvVar = "GOSWITCH_TRUST_PROXY_HEADERS"
 
+// ParseJSONConfig loads the configuration at path (see loadConfig), exiting the process
+// with the reason if it can't be loaded.
 func ParseJSONConfig(path string) Config {
-	jsonFile, err := os.Open(path) //nolint:gosec // path is a trusted, operator-supplied startup argument, not user input
-
+	config, err := loadConfig(path)
 	if err != nil {
-		log.Fatal("Error when opening JSON file: ", err.Error())
+		log.Fatal("Error when loading config: ", err.Error())
 	}
+	return config
+}
 
+// loadConfig reads the JSON configuration at path, applies the environment overrides
+// and validates the result. Unknown keys are rejected, so a misspelled key fails
+// loudly instead of silently leaving its field at the zero value.
+func loadConfig(path string) (Config, error) {
+	jsonFile, err := os.Open(path) //nolint:gosec // path is a trusted, operator-supplied startup argument, not user input
+	if err != nil {
+		return Config{}, fmt.Errorf("opening %s: %w", path, err)
+	}
 	defer func() { _ = jsonFile.Close() }()
 
 	var config Config
-	err = json.NewDecoder(jsonFile).Decode(&config)
-
-	if err != nil {
-		log.Fatal("Error when parsing JSON file: ", err.Error())
+	decoder := json.NewDecoder(jsonFile)
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&config); err != nil {
+		return Config{}, fmt.Errorf("parsing %s: %w", path, err)
 	}
 
+	if err := applyEnvOverrides(&config); err != nil {
+		return Config{}, err
+	}
+	if err := validateConfig(&config); err != nil {
+		return Config{}, fmt.Errorf("validating %s: %w", path, err)
+	}
+	return config, nil
+}
+
+// applyEnvOverrides replaces config values with the deployment's environment
+// variables, when set.
+func applyEnvOverrides(config *Config) error {
 	if raw, set := os.LookupEnv(trustProxyHeadersEnvVar); set {
-		trust, parseErr := strconv.ParseBool(raw)
-		if parseErr != nil {
-			log.Fatalf("Error when parsing %s=%q: %v", trustProxyHeadersEnvVar, raw, parseErr)
+		trust, err := strconv.ParseBool(raw)
+		if err != nil {
+			return fmt.Errorf("parsing %s=%q: %w", trustProxyHeadersEnvVar, raw, err)
 		}
 		config.TrustProxyHeaders = trust
 	}
-
-	if err := validateConfig(&config); err != nil {
-		log.Fatal("Error when validating config: ", err.Error())
-	}
-
-	return config
+	return nil
 }
 
 // validateConfig checks every field of config, returning an error that names the first

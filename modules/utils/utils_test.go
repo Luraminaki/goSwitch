@@ -1,6 +1,7 @@
 package utils
 
 import (
+	"bytes"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -321,20 +322,60 @@ func TestValidateConfigRejects(t *testing.T) {
 	}
 }
 
-func TestParseJSONConfigValidFile(t *testing.T) {
+// writeConfigFile writes data as a config.json in a temp dir and returns its path.
+func writeConfigFile(t *testing.T, data []byte) string {
+	t.Helper()
+
 	path := filepath.Join(t.TempDir(), "config.json")
-	data, err := json.Marshal(validConfig())
-	if err != nil {
-		t.Fatalf("failed to marshal the config fixture: %v", err)
-	}
 	if err := os.WriteFile(path, data, 0o600); err != nil {
 		t.Fatalf("failed to write temp config: %v", err)
 	}
+	return path
+}
 
-	config := ParseJSONConfig(path)
+// marshalConfig encodes config as JSON, failing the test on error.
+func marshalConfig(t *testing.T, config Config) []byte {
+	t.Helper()
+
+	data, err := json.Marshal(config)
+	if err != nil {
+		t.Fatalf("failed to marshal the config: %v", err)
+	}
+	return data
+}
+
+func TestParseJSONConfigValidFile(t *testing.T) {
+	config := ParseJSONConfig(writeConfigFile(t, marshalConfig(t, validConfig())))
 
 	if config.Port != "10000" || config.Dim != 3 || config.MaxSessions != 10 {
 		t.Errorf("ParseJSONConfig() = %+v, unexpected values", config)
+	}
+}
+
+// TestLoadConfigRejectsUnknownKey is a regression test: a misspelled key used to be
+// ignored, silently leaving its field at the zero value or its default.
+func TestLoadConfigRejectsUnknownKey(t *testing.T) {
+	data := marshalConfig(t, validConfig())
+	data = bytes.Replace(data, []byte(`"MaxSessions"`), []byte(`"MaxSession"`), 1)
+
+	_, err := loadConfig(writeConfigFile(t, data))
+	if err == nil || !strings.Contains(err.Error(), `unknown field "MaxSession"`) {
+		t.Fatalf("loadConfig() with a misspelled key = %v, want an unknown-field error", err)
+	}
+}
+
+func TestLoadConfigTrustProxyHeadersOverride(t *testing.T) {
+	path := writeConfigFile(t, marshalConfig(t, validConfig()))
+
+	t.Setenv(trustProxyHeadersEnvVar, "true")
+	config, err := loadConfig(path)
+	if err != nil || !config.TrustProxyHeaders {
+		t.Fatalf("loadConfig() with %s=true = (TrustProxyHeaders=%v, %v), want (true, nil)", trustProxyHeadersEnvVar, config.TrustProxyHeaders, err)
+	}
+
+	t.Setenv(trustProxyHeadersEnvVar, "maybe")
+	if _, err := loadConfig(path); err == nil || !strings.Contains(err.Error(), trustProxyHeadersEnvVar) {
+		t.Fatalf("loadConfig() with %s=maybe = %v, want an error naming the variable", trustProxyHeadersEnvVar, err)
 	}
 }
 
@@ -343,17 +384,7 @@ func TestParseJSONConfigValidFile(t *testing.T) {
 // rest of the test suite) ever loads this specific file, since every other test uses
 // its own ephemeral temp config.
 func TestRealConfigJSONIsValid(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join("..", "..", "config.json"))
-	if err != nil {
-		t.Fatalf("failed to read repo-root config.json: %v", err)
-	}
-
-	var config Config
-	if err := json.Unmarshal(data, &config); err != nil {
-		t.Fatalf("repo-root config.json failed to parse: %v", err)
-	}
-
-	if err := validateConfig(&config); err != nil {
-		t.Fatalf("repo-root config.json is no longer valid: %v", err)
+	if _, err := loadConfig(filepath.Join("..", "..", "config.json")); err != nil {
+		t.Fatalf("repo-root config.json no longer loads: %v", err)
 	}
 }
