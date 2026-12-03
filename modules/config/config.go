@@ -3,12 +3,12 @@
 package config
 
 import (
+	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"slices"
 	"strconv"
-
-	"encoding/json"
 
 	grid "goSwitch/modules/grid"
 	logging "goSwitch/modules/logging"
@@ -71,6 +71,10 @@ const trustProxyHeadersEnvVar = "GOSWITCH_TRUST_PROXY_HEADERS"
 // investigating without editing config.json.
 const logLevelEnvVar = "GOSWITCH_LOG_LEVEL"
 
+// portEnvVar is the listening port hosting platforms such as Render set for the
+// service; it overrides Port so the app listens where the platform routes traffic.
+const portEnvVar = "PORT"
+
 // Load reads the JSON configuration at path, applies the environment overrides
 // and validates the result. Unknown keys are rejected, so a misspelled key fails
 // loudly instead of silently leaving its field at the zero value.
@@ -100,6 +104,12 @@ func Load(path string) (Config, error) {
 // applyEnvOverrides replaces config values with the deployment's environment
 // variables, when set.
 func applyEnvOverrides(config *Config) error {
+	if raw, set := os.LookupEnv(portEnvVar); set {
+		if err := checkPort(raw); err != nil {
+			return fmt.Errorf("%s %w", portEnvVar, err)
+		}
+		config.Port = raw
+	}
 	if raw, set := os.LookupEnv(trustProxyHeadersEnvVar); set {
 		trust, err := strconv.ParseBool(raw)
 		if err != nil {
@@ -129,14 +139,22 @@ func validateConfig(config *Config) error {
 	return nil
 }
 
-// validatePort accepts a numeric port in [0, 65535]. 0 is valid: it is net.Listen's
-// convention for "let the OS pick an ephemeral port", which the tests use.
+// validatePort checks Port (see checkPort).
 func validatePort(config *Config) error {
-	if config.Port == "" {
-		return fmt.Errorf("'Port' must not be empty")
+	if err := checkPort(config.Port); err != nil {
+		return fmt.Errorf("'Port' %w", err)
 	}
-	if port, err := strconv.Atoi(config.Port); err != nil || port < 0 || port > 65535 {
-		return fmt.Errorf("'Port' must be a number in [0, 65535], got %q", config.Port)
+	return nil
+}
+
+// checkPort accepts a numeric port in [0, 65535]. 0 is valid: it is net.Listen's
+// convention for "let the OS pick an ephemeral port", which the tests use.
+func checkPort(port string) error {
+	if port == "" {
+		return errors.New("must not be empty")
+	}
+	if n, err := strconv.Atoi(port); err != nil || n < 0 || n > 65535 {
+		return fmt.Errorf("must be a number in [0, 65535], got %q", port)
 	}
 	return nil
 }

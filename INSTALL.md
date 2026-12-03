@@ -112,8 +112,8 @@ go build
 
 This produces `goSwitch` (or `goSwitch.exe` on Windows) in the current directory, runnable directly. The page templates and assets under `webui/` are embedded in the executable, so it runs from any directory. Either way, the app reads [config.json](config.json) from the current working directory and writes its rotating log under `./logs/` (the `LogFilePath` default, relative to the working directory, created if missing) -- so run it from the repository root, or ship `config.json` alongside the executable.
 
-Once running, open [http://localhost:10000](http://localhost:10000) (or whatever `Port` you configured).
+Once running, open [http://localhost:10000](http://localhost:10000) (or whatever `Port`, or `PORT` environment variable, you configured).
 
 ## CONFIGURATION FILE
 
-All limits and defaults live in [config.json](config.json) -- see the [README's CONFIGURATION section](README.md#configuration) for what each key controls. Edit it and restart the app to apply changes: invalid values (e.g. a `Dim` outside `[2, 5]`) and unknown or misspelled keys are rejected at startup with an error naming the key, instead of failing silently. `GOSWITCH_TRUST_PROXY_HEADERS` and `GOSWITCH_LOG_LEVEL` override the file's `TrustProxyHeaders` and `LogLevel` without editing it.
+All limits and defaults live in [config.json](config.json) -- see the [README's CONFIGURATION section](README.md#configuration) for what each key controls. Edit it and restart the app to apply changes: invalid values (e.g. a `Dim` outside `[2, 5]`) and unknown or misspelled keys are rejected at startup with an error naming the key, instead of failing silently. `PORT`, `GOSWITCH_TRUST_PROXY_HEADERS` and `GOSWITCH_LOG_LEVEL` override the file's `Port`, `TrustProxyHeaders` and `LogLevel` without editing it.

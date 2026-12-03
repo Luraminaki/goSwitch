@@ -152,7 +152,18 @@ func marshalConfig(t *testing.T, config Config) []byte {
 	return data
 }
 
+// unsetEnv removes key from the environment for the rest of the test, restoring it after.
+func unsetEnv(t *testing.T, key string) {
+	t.Helper()
+	t.Setenv(key, "") // registers the restore
+	if err := os.Unsetenv(key); err != nil {
+		t.Fatalf("unsetting %s: %v", key, err)
+	}
+}
+
+// TestLoadValidFile checks a valid file loads as written when no override is set.
 func TestLoadValidFile(t *testing.T) {
+	unsetEnv(t, portEnvVar)
 	config, err := Load(writeConfigFile(t, marshalConfig(t, validConfig())))
 	if err != nil {
 		t.Fatalf("Load() on a valid file = %v, want nil", err)
@@ -215,6 +226,24 @@ func TestLoadLogLevelOverride(t *testing.T) {
 	t.Setenv(logLevelEnvVar, "VERBOSE")
 	if _, err := Load(path); err == nil || !strings.Contains(err.Error(), logLevelEnvVar) {
 		t.Fatalf("Load() with %s=VERBOSE = %v, want an error naming the variable", logLevelEnvVar, err)
+	}
+}
+
+// TestLoadPortOverride checks PORT replaces Port and is validated like Port.
+func TestLoadPortOverride(t *testing.T) {
+	path := writeConfigFile(t, marshalConfig(t, validConfig()))
+
+	t.Setenv(portEnvVar, "12345")
+	config, err := Load(path)
+	if err != nil || config.Port != "12345" {
+		t.Fatalf("Load() with %s=12345 = (Port=%q, %v), want (\"12345\", nil)", portEnvVar, config.Port, err)
+	}
+
+	for _, bad := range []string{"", "http", "65536"} {
+		t.Setenv(portEnvVar, bad)
+		if _, err := Load(path); err == nil || !strings.Contains(err.Error(), portEnvVar+" must") {
+			t.Errorf("Load() with %s=%q = %v, want an error naming the variable", portEnvVar, bad, err)
+		}
 	}
 }
 

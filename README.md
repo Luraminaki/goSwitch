@@ -104,10 +104,11 @@ The file is validated at startup, which stops with an error naming the offending
 - `SessionIdleTimeoutSeconds` is outside `[1, SessionTTLSeconds]`;
 - `LogFilePath` is empty, `LogLevel` is unknown, or `RateLimitRequestsPerSecond` isn't > 0.
 
-Two environment variables override the file per deployment, without editing it:
+Three environment variables override the file per deployment, without editing it:
 
 | Variable                       | Overrides           | Accepted values                                         |
 |--------------------------------|---------------------|---------------------------------------------------------|
+| `PORT`                         | `Port`              | the `Port` values above (hosting platforms such as Render set it) |
 | `GOSWITCH_TRUST_PROXY_HEADERS` | `TrustProxyHeaders` | anything Go's `strconv.ParseBool` reads (`true`, `false`, `1`, `0`...) |
 | `GOSWITCH_LOG_LEVEL`           | `LogLevel`          | the `LogLevel` values above                             |
 
@@ -182,8 +183,8 @@ goSwitch runs on [Render](https://render.com/) as a native Go web service, no Do
    `X-Forwarded-For`/`-Proto`); optionally `GOSWITCH_LOG_LEVEL`.
 4. **Health check path:** `/healthz`.
 
-goSwitch listens on `config.json`'s `Port` (`10000`) and does not read Render's `PORT`
-variable, so leave `PORT` at Render's default of `10000`. Logs go to stdout (Render's log view)
+goSwitch listens on the `PORT` Render sets for the service, overriding `config.json`'s `Port`;
+no setting is needed. Logs go to stdout (Render's log view)
 as well as `LogFilePath` on the instance's ephemeral disk.
 
 ## TESTING
