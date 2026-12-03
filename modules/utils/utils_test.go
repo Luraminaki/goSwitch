@@ -271,6 +271,8 @@ func TestValidateConfig(t *testing.T) {
 		{"dim too small", func(c *Config) { c.Dim = 1 }},
 		{"dim too large", func(c *Config) { c.Dim = 6 }},
 		{"mismatched toggle sequence length", func(c *Config) { c.ToggleSequence = []bool{true} }},
+		{"no pattern enabled", func(c *Config) { c.ToggleSequence = []bool{false, false, false} }},
+		{"empty available toggle sequence", func(c *Config) { c.AvailableToggleSequence, c.ToggleSequence = []int{}, []bool{} }},
 		{"zero max sessions", func(c *Config) { c.MaxSessions = 0 }},
 		{"zero ttl", func(c *Config) { c.SessionTTLSeconds = 0 }},
 		{"idle timeout exceeds ttl", func(c *Config) { c.SessionIdleTimeoutSeconds = c.SessionTTLSeconds + 1 }},

@@ -26,10 +26,9 @@ type Grid struct {
 }
 
 // maxInitAttempts bounds the "regenerate until not already won" retry loop in
-// NewGrid. Some (dim, neighborhood) combinations are structurally degenerate --
-// e.g. a 2x2 grid with every pattern enabled has every switch touch all 4 cells
-// uniformly, so the board can never be anything but solved -- without a cap the
-// loop would spin forever instead of just being unlikely to need many retries.
+// NewGrid. For any neighborhood that is not Degenerate a random board is rarely
+// already won, so the cap is only a guard against spinning forever on a degenerate
+// one a caller failed to reject.
 const maxInitAttempts = 1000
 
 // randSeed returns a seed sourced from crypto/rand rather than time.Now().UnixNano(),
@@ -46,11 +45,12 @@ func randSeed() int64 {
 	return int64(binary.LittleEndian.Uint64(buf[:])) //nolint:gosec // puzzle shuffling, not security-sensitive
 }
 
-// NewGrid builds a dim x dim board using neighborhood as the active toggle patterns.
-// dim must be >= 1: dim <= 0 panics (a zero-or-negative-size board isn't a meaningful
-// precondition to support), and dim == 1 -- while it won't panic -- produces a trivial
-// single-cell board whose only two possible states are both already "won", so callers
-// wanting an actual puzzle should use dim >= 2.
+// NewGrid builds a dim x dim board using neighborhood as the active toggle patterns,
+// scrambled by a random sequence of Switch moves that GetPossibleSolution reports.
+// dim must be >= 1: dim <= 0 panics, and dim == 1 is a trivial single-cell board that
+// is always won. Callers must reject Degenerate (dim, neighborhood) pairs first: no
+// unsolved board exists for them, so NewGrid gives up after maxInitAttempts and
+// returns an already-won one.
 func NewGrid(dim int, neighborhood []int) *Grid {
 	g := &Grid{
 		Dim:          dim,
@@ -64,18 +64,23 @@ func NewGrid(dim int, neighborhood []int) *Grid {
 		g.initGame()
 	}
 
-	if g.CheckWin() {
-		// Structurally degenerate configuration (see maxInitAttempts doc comment):
-		// every reachable Switch() result is itself a win, so there is no sequence of
-		// real moves that both starts from a won board and ends unsolved. Force a
-		// single raw flip instead -- this deliberately bypasses Switch's neighborhood
-		// fanout, so g.solution can't describe it as a move sequence; clear it rather
-		// than report a "solution" that doesn't actually solve this board.
-		g.grid[0] = 1 - g.grid[0]
-		g.solution = nil
-	}
-
 	return g
+}
+
+// Degenerate reports whether no puzzle can be dealt for dim and neighborhood: every
+// Switch flips either nothing or the whole board, so every reachable board is already
+// won. That covers an empty neighborhood and, on a 2x2 board, all three patterns at
+// once (each switch then flips all four squares).
+func Degenerate(dim int, neighborhood []int) bool {
+	probe := &Grid{Dim: dim, neighborhood: neighborhood, grid: make([]int, dim*dim)}
+	for pos := range probe.grid {
+		probe.Switch(pos)
+		if !probe.CheckWin() {
+			return false
+		}
+		probe.Switch(pos) // Switch is self-inverse: back to the all-zero probe
+	}
+	return true
 }
 
 func (g *Grid) initGame() {

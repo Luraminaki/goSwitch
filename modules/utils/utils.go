@@ -123,6 +123,14 @@ func validateConfig(config *Config) error {
 			len(config.ToggleSequence), len(config.AvailableToggleSequence))
 	}
 
+	if len(config.AvailableToggleSequence) == 0 {
+		return fmt.Errorf("'AvailableToggleSequence' must not be empty")
+	}
+	// An empty default neighborhood makes every Switch a no-op: no board is winnable.
+	if !slices.Contains(config.ToggleSequence, true) {
+		return fmt.Errorf("'ToggleSequence' must enable at least one pattern")
+	}
+
 	seenPatterns := make(map[int]bool, len(config.AvailableToggleSequence))
 	for _, val := range config.AvailableToggleSequence {
 		if !slices.Contains(supportedNeighborhoodPatterns, val) {

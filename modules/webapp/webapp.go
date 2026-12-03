@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"log"
 	"log/slog"
 	"strings"
 	"sync/atomic"
@@ -30,6 +31,8 @@ const sessionCookieName = "goswitch_sid"
 const (
 	errNothingToRevert   = "Not allowed: Nothing to revert to"
 	errSwitchOutOfBounds = "Params error: row/col out of bounds for the current board"
+	// errDegenerateBoard is formatted with the pattern list and the board size twice.
+	errDegenerateBoard = "Params error: pattern %v on a %dx%d board flips every square at once, so no puzzle can be dealt; pick another size or pattern"
 )
 
 // debugEnabled reports whether Debug-level logging is actually enabled, so callers can
@@ -118,6 +121,9 @@ func responseFromMap(resp map[string]interface{}) pageResponse {
 
 func NewWebApp(configPath string) *WebAppX {
 	config := utils.ParseJSONConfig(configPath)
+	if err := validateDefaultBoard(&config); err != nil {
+		log.Fatal("Error when validating config: ", err.Error())
+	}
 	logCloser := utils.SetupLogging(&config)
 
 	server := echo.New()
@@ -169,6 +175,18 @@ func (wx *WebAppX) RegisterRoutes() {
 	wx.Server.POST("/switch", wx.Switch)
 	wx.Server.POST("/revert", wx.RevertMove)
 	wx.Server.GET("/wait", wx.Wait)
+}
+
+// validateDefaultBoard rejects a configured default (Dim, ToggleSequence) pair for which
+// no puzzle can be dealt (see grid.Degenerate). It lives here rather than in
+// utils.validateConfig because grid imports utils.
+func validateDefaultBoard(config *utils.Config) error {
+	neighborhood := utils.BuildNeighborhoodFromConfig(config)
+	if grid.Degenerate(config.Dim, neighborhood) {
+		return fmt.Errorf("'Dim' %d with 'ToggleSequence' patterns %v flips every square at once: no puzzle can be dealt",
+			config.Dim, neighborhood)
+	}
+	return nil
 }
 
 // readSessionCookie returns the session ID from the client's goswitch_sid cookie, if
@@ -343,6 +361,12 @@ func (wx *WebAppX) Reset(c echo.Context) error {
 	neighborhood, resp := utils.ParseNeighborhood(jsonMap, resp, wx.Config.AvailableToggleSequence)
 	if resp["Status"] == "ERROR" {
 		return wx.renderSession(c, sess, expired, resp)
+	}
+
+	if grid.Degenerate(dim, neighborhood) {
+		msg := fmt.Sprintf(errDegenerateBoard, neighborhood, dim, dim)
+		slog.Warn(msg, utils.FuncAttrKey, utils.Caller())
+		return wx.renderSession(c, sess, expired, map[string]interface{}{"Status": "ERROR", "Error": msg})
 	}
 
 	cheat, resp := utils.ParseCheat(jsonMap, resp)

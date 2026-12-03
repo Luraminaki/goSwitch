@@ -1,78 +1,74 @@
 package grid
 
 import (
+	"slices"
 	"testing"
 	"time"
 )
 
-func TestNewGridProducesConsistentUnsolvedBoard(t *testing.T) {
-	for _, dim := range []int{2, 3, 4, 5} {
-		for _, neighborhood := range [][]int{{0}, {4}, {8}, {0, 4}, {4, 8}, {0, 4, 8}} {
-			// Repeated to exercise the "regenerate until not already won" retry loop.
-			for i := 0; i < 20; i++ {
-				g := NewGrid(dim, neighborhood)
+// boardsPerCombination is how many boards each (dim, neighborhood) pair deals in the
+// solvability test: enough to hit the retry loop and varied solution lengths.
+const boardsPerCombination = 20
 
-				if g.Dim != dim {
-					t.Fatalf("dim=%d: Dim = %d, want %d", dim, g.Dim, dim)
-				}
+// allNeighborhoods lists every non-empty combination of the supported patterns.
+var allNeighborhoods = [][]int{{0}, {4}, {8}, {0, 4}, {0, 8}, {4, 8}, {0, 4, 8}}
 
-				board := g.GetGrid()
-				if len(board) != dim {
-					t.Fatalf("dim=%d: GetGrid() returned %d rows, want %d", dim, len(board), dim)
-				}
-				for _, row := range board {
-					if len(row) != dim {
-						t.Fatalf("dim=%d: GetGrid() row has %d cols, want %d", dim, len(row), dim)
-					}
-				}
-
-				if g.CheckWin() {
-					t.Fatalf("dim=%d neighborhood=%v: NewGrid produced an already-won board", dim, neighborhood)
-				}
-
-				solution := g.GetPossibleSolution()
-				for _, pos := range solution {
-					if pos < 0 || pos >= dim*dim {
-						t.Fatalf("solution position %d out of range for dim=%d", pos, dim)
-					}
-				}
-				for i := 1; i < len(solution); i++ {
-					if solution[i-1] > solution[i] {
-						t.Fatalf("solution %v is not sorted ascending", solution)
-					}
-				}
+// TestNewGridBoardsAreSolvable is a regression test for unwinnable boards: every board
+// dealt for a non-degenerate pair must be unsolved, well-formed, and solved by its own
+// GetPossibleSolution. The old degenerate fallback flipped one raw cell and returned an
+// empty solution for a board no move sequence could solve.
+func TestNewGridBoardsAreSolvable(t *testing.T) {
+	for dim := 2; dim <= 5; dim++ {
+		for _, neighborhood := range allNeighborhoods {
+			if Degenerate(dim, neighborhood) {
+				continue
+			}
+			for range boardsPerCombination {
+				assertSolvableBoard(t, NewGrid(dim, neighborhood), dim, neighborhood)
 			}
 		}
 	}
 }
 
-// TestGetPossibleSolutionIsActuallyValid is a regression test for a bug where the
-// maxInitAttempts fallback recorded a "solution" that didn't actually solve the board:
-// whenever GetPossibleSolution() is non-empty, applying every move in it, in order, via
-// Switch must reach CheckWin()==true. This would have caught that bug directly, instead
-// of relying on eyeballing the rendered cheat hint. An empty solution is a separate,
-// valid case (the structurally-degenerate maxInitAttempts fallback deliberately leaves
-// it empty, since no real move sequence solves that board -- see NewGrid) and is skipped
-// here rather than treated as a failure to reach a win.
-func TestGetPossibleSolutionIsActuallyValid(t *testing.T) {
-	for _, dim := range []int{2, 3, 4, 5} {
-		for _, neighborhood := range [][]int{{0}, {4}, {8}, {0, 4}, {4, 8}, {0, 4, 8}} {
-			for i := 0; i < 20; i++ {
-				g := NewGrid(dim, neighborhood)
+// assertSolvableBoard checks g is a dim x dim unsolved board whose sorted, in-range
+// solution solves it.
+func assertSolvableBoard(t *testing.T, g *Grid, dim int, neighborhood []int) {
+	t.Helper()
 
-				solution := g.GetPossibleSolution()
-				if len(solution) == 0 {
-					continue
-				}
+	if board := g.GetGrid(); g.Dim != dim || len(board) != dim || len(board[0]) != dim {
+		t.Fatalf("dim=%d: got board %v (Dim=%d)", dim, board, g.Dim)
+	}
+	if g.CheckWin() {
+		t.Fatalf("dim=%d neighborhood=%v: NewGrid dealt an already-won board", dim, neighborhood)
+	}
 
-				for _, pos := range solution {
-					g.Switch(pos)
-				}
+	solution := g.GetPossibleSolution()
+	if !slices.IsSorted(solution) {
+		t.Fatalf("solution %v is not sorted ascending", solution)
+	}
+	for _, pos := range solution {
+		if pos < 0 || pos >= dim*dim {
+			t.Fatalf("solution position %d out of range for dim=%d", pos, dim)
+		}
+		g.Switch(pos)
+	}
+	if !g.CheckWin() {
+		t.Fatalf("dim=%d neighborhood=%v: solution %v does not solve the board, left: %v",
+			dim, neighborhood, solution, g.GetGrid())
+	}
+}
 
-				if !g.CheckWin() {
-					t.Fatalf("dim=%d neighborhood=%v: applying GetPossibleSolution() %v did not reach a win, board: %v",
-						dim, neighborhood, solution, g.GetGrid())
-				}
+// TestDegenerate pins down exactly which pairs Degenerate rejects: the brute-force
+// GF(2) analysis found only empty neighborhoods and dim=2 with every pattern.
+func TestDegenerate(t *testing.T) {
+	for dim := 2; dim <= 5; dim++ {
+		if !Degenerate(dim, []int{}) {
+			t.Errorf("Degenerate(%d, []) = false, want true", dim)
+		}
+		for _, neighborhood := range allNeighborhoods {
+			want := dim == 2 && len(neighborhood) == 3
+			if got := Degenerate(dim, neighborhood); got != want {
+				t.Errorf("Degenerate(%d, %v) = %v, want %v", dim, neighborhood, got, want)
 			}
 		}
 	}
@@ -101,23 +97,21 @@ func TestSwitchAtCorner(t *testing.T) {
 	}
 }
 
-// TestNewGridNeverHangsOnDegenerateNeighborhood is a regression test: a 2x2 grid
-// with every pattern enabled ({0,4,8}) makes every switch touch all 4 cells
-// uniformly, so the board can never be anything but solved. NewGrid must bail out
-// via maxInitAttempts instead of spinning forever.
+// TestNewGridNeverHangsOnDegenerateNeighborhood is a regression test: no unsolved
+// board exists for dim=2 with every pattern, so NewGrid must give up after
+// maxInitAttempts instead of spinning forever.
 func TestNewGridNeverHangsOnDegenerateNeighborhood(t *testing.T) {
-	done := make(chan *Grid, 1)
+	const watchdog = 2 * time.Second // far above the few milliseconds 1000 attempts take
+	done := make(chan struct{})
 
 	go func() {
-		done <- NewGrid(2, []int{0, 4, 8})
+		NewGrid(2, []int{0, 4, 8})
+		close(done)
 	}()
 
 	select {
-	case g := <-done:
-		if g.CheckWin() {
-			t.Fatalf("NewGrid returned an already-won board for a degenerate configuration: %v", g.GetGrid())
-		}
-	case <-time.After(2 * time.Second):
+	case <-done:
+	case <-time.After(watchdog):
 		t.Fatal("NewGrid hung on a degenerate (dim=2, neighborhood={0,4,8}) configuration")
 	}
 }

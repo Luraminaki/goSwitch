@@ -169,3 +169,33 @@ func boardOf(t *testing.T, body string) string {
 	board, _, _ := strings.Cut(after, boardEnd)
 	return board
 }
+
+// TestResetRejectsDegenerateBoard is a regression test for unwinnable boards: on a 2x2
+// board every pattern at once flips all four squares, so Reset must refuse it and keep
+// the current game instead of dealing a board nothing can solve.
+func TestResetRejectsDegenerateBoard(t *testing.T) {
+	app := newTestApp(t, nil)
+	client := newClient(t)
+	app.joinGame(t, client)
+
+	res := app.post(t, client, "/reset", url.Values{"dim": {"2"}, "neighborhood": {"0", "4", "8"}})
+
+	mustContain(t, "POST /reset", res.body, "pattern [0 4 8] on a 2x2 board flips every square at once")
+	mustContain(t, "POST /reset", res.body, `id="config-size" value="3"`)
+}
+
+// TestValidateDefaultBoard checks a configured default with no dealable puzzle is
+// rejected at startup, naming the fields to change.
+func TestValidateDefaultBoard(t *testing.T) {
+	config := validTestConfig(t.TempDir())
+	if err := validateDefaultBoard(&config); err != nil {
+		t.Fatalf("validateDefaultBoard() on the valid fixture = %v, want nil", err)
+	}
+
+	config.Dim = 2
+	config.ToggleSequence = []bool{true, true, true}
+	err := validateDefaultBoard(&config)
+	if err == nil || !strings.Contains(err.Error(), "'Dim' 2 with 'ToggleSequence' patterns [0 4 8]") {
+		t.Fatalf("validateDefaultBoard() with Dim=2 and every pattern = %v, want the degenerate-board error", err)
+	}
+}
