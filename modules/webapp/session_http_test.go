@@ -1,11 +1,16 @@
 package webapp
 
 import (
+	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
+	"github.com/labstack/echo/v4"
+
 	session "goSwitch/modules/session"
+	utils "goSwitch/modules/utils"
 )
 
 // sessionCookieOf returns the session cookie a response set, failing the test if none.
@@ -45,6 +50,33 @@ func TestSessionCookieAttributes(t *testing.T) {
 	}
 	if cookie.MaxAge != testTTLSeconds {
 		t.Errorf("session cookie MaxAge = %d, want %d (a fresh session's full TTL)", cookie.MaxAge, testTTLSeconds)
+	}
+}
+
+func TestSessionCookieSecureOverTLS(t *testing.T) {
+	app := newTestApp(t, nil)
+	tlsSrv := httptest.NewTLSServer(app.wx.Server)
+	t.Cleanup(tlsSrv.Close)
+
+	res := mustDo(t, tlsSrv.Client(), newRequest(t, http.MethodGet, tlsSrv.URL+"/", nil))
+	if !sessionCookieOf(t, res).Secure {
+		t.Fatal("session cookie over a TLS connection should be Secure")
+	}
+}
+
+// TestSessionCookieSecureViaForwardedProto checks X-Forwarded-Proto marks the cookie
+// Secure behind a trusted proxy only: a direct client must not control the flag.
+func TestSessionCookieSecureViaForwardedProto(t *testing.T) {
+	for _, trusted := range []bool{true, false} {
+		t.Run(fmt.Sprintf("trusted=%v", trusted), func(t *testing.T) {
+			app := newTestApp(t, func(c *utils.Config) { c.TrustProxyHeaders = trusted })
+
+			req := newRequest(t, http.MethodGet, app.srv.URL+"/", nil)
+			req.Header.Set(echo.HeaderXForwardedProto, "https")
+			if got := sessionCookieOf(t, mustDo(t, http.DefaultClient, req)).Secure; got != trusted {
+				t.Errorf("X-Forwarded-Proto: https: Secure = %v, want %v", got, trusted)
+			}
+		})
 	}
 }
 
@@ -217,7 +249,7 @@ func TestHealthzTouchesNoSession(t *testing.T) {
 	if res.status != http.StatusOK || res.body != "ok" {
 		t.Fatalf("GET /healthz = %d %q, want 200 \"ok\"", res.status, res.body)
 	}
-	if cookies := res.header.Values("Set-Cookie"); len(cookies) != 0 {
+	if cookies := res.header.Values(echo.HeaderSetCookie); len(cookies) != 0 {
 		t.Fatalf("GET /healthz set cookies %v, want none", cookies)
 	}
 	if got := app.wx.Sessions.Count(); got != 0 {

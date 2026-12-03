@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/labstack/echo/v4"
+
 	"goSwitch/modules/internal/fakeclock"
 	session "goSwitch/modules/session"
 	utils "goSwitch/modules/utils"
@@ -167,7 +169,7 @@ func newRequest(t *testing.T, method, target string, form url.Values) *http.Requ
 		t.Fatalf("failed to build %s %s request: %v", method, target, err)
 	}
 	if form != nil {
-		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationForm)
 	}
 
 	return req

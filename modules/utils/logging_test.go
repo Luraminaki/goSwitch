@@ -5,11 +5,31 @@ import (
 	"context"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
 	"testing"
 )
+
+// testLoggerName is the logger name test handlers print, distinct from loggerName.
+const testLoggerName = "testapp"
+
+// restoreDefaultLogger puts slog's current default logger back when the test ends.
+func restoreDefaultLogger(t *testing.T) {
+	t.Helper()
+
+	prev := slog.Default()
+	t.Cleanup(func() { slog.SetDefault(prev) })
+}
+
+// useDefaultHandler installs h as slog's default handler for the rest of the test.
+func useDefaultHandler(t *testing.T, h slog.Handler) {
+	t.Helper()
+
+	restoreDefaultLogger(t)
+	slog.SetDefault(slog.New(h))
+}
 
 func TestParseLogLevel(t *testing.T) {
 	tests := []struct {
@@ -50,15 +70,13 @@ func TestParseLogLevel(t *testing.T) {
 // log/slog frame instead of the real caller -- this is a regression test for that.
 func TestPrettyHandlerFormat(t *testing.T) {
 	var buf bytes.Buffer
-	prev := slog.Default()
-	slog.SetDefault(slog.New(newPrettyHandler(&buf, "testapp", slog.LevelDebug)))
-	defer slog.SetDefault(prev)
+	useDefaultHandler(t, newPrettyHandler(&buf, testLoggerName, slog.LevelDebug))
 
 	slog.Info("hello world", FuncAttrKey, Caller())
 
 	out := buf.String()
 
-	pattern := `^\[\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2},\d{3}\] \[\d+\] \[testapp\] \[INFO\]: (\S+) -- hello world\n$`
+	pattern := `^\[\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2},\d{3}\] \[\d+\] \[` + testLoggerName + `\] \[INFO\]: (\S+) -- hello world\n$`
 	re := regexp.MustCompile(pattern)
 	match := re.FindStringSubmatch(out)
 	if match == nil {
@@ -76,9 +94,7 @@ func TestPrettyHandlerFormat(t *testing.T) {
 
 func TestPrettyHandlerRespectsLevel(t *testing.T) {
 	var buf bytes.Buffer
-	prev := slog.Default()
-	slog.SetDefault(slog.New(newPrettyHandler(&buf, "testapp", slog.LevelWarn)))
-	defer slog.SetDefault(prev)
+	useDefaultHandler(t, newPrettyHandler(&buf, testLoggerName, slog.LevelWarn))
 
 	slog.Debug("debug message")
 	slog.Info("info message")
@@ -100,7 +116,7 @@ func TestPrettyHandlerRespectsLevel(t *testing.T) {
 // floor instead of surfacing them in the log line.
 func TestPrettyHandlerWithAttrsBindsAttrs(t *testing.T) {
 	var buf bytes.Buffer
-	h := newPrettyHandler(&buf, "testapp", slog.LevelDebug)
+	h := newPrettyHandler(&buf, testLoggerName, slog.LevelDebug)
 
 	bound := h.WithAttrs([]slog.Attr{slog.String("k", "v")})
 	if bound == h {
@@ -129,7 +145,7 @@ func TestPrettyHandlerWithAttrsBindsAttrs(t *testing.T) {
 // vanish or appear unqualified.
 func TestPrettyHandlerWithGroupQualifiesKeys(t *testing.T) {
 	var buf bytes.Buffer
-	h := newPrettyHandler(&buf, "testapp", slog.LevelDebug)
+	h := newPrettyHandler(&buf, testLoggerName, slog.LevelDebug)
 
 	grouped := h.WithGroup("req")
 	if grouped == h {
@@ -146,7 +162,7 @@ func TestPrettyHandlerWithGroupQualifiesKeys(t *testing.T) {
 
 func TestPrettyHandlerWithEmptyAttrsOrGroupAreNoOps(t *testing.T) {
 	var buf bytes.Buffer
-	h := newPrettyHandler(&buf, "testapp", slog.LevelDebug)
+	h := newPrettyHandler(&buf, testLoggerName, slog.LevelDebug)
 
 	if h.WithAttrs(nil) != h {
 		t.Error("WithAttrs(nil) should return the same handler (nothing to bind)")
@@ -164,7 +180,7 @@ func TestPrettyHandlerWithEmptyAttrsOrGroupAreNoOps(t *testing.T) {
 // an io.Closer that actually releases the file handle.
 func TestSetupLoggingWritesToConfiguredFile(t *testing.T) {
 	dir := t.TempDir()
-	logPath := dir + "/test.log"
+	logPath := filepath.Join(dir, "test.log")
 
 	config := &Config{
 		LogFilePath:   logPath,
@@ -173,9 +189,8 @@ func TestSetupLoggingWritesToConfiguredFile(t *testing.T) {
 		LogLevel:      "WARN",
 	}
 
-	prev := slog.Default()
+	restoreDefaultLogger(t)
 	closer := SetupLogging(config)
-	defer slog.SetDefault(prev)
 
 	slog.Info("this should be suppressed by LogLevel=WARN")
 	slog.Warn("this should reach the file")

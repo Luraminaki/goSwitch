@@ -1,8 +1,12 @@
 package webapp
 
 import (
+	"fmt"
 	"maps"
 	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
 	"testing"
 	"time"
 
@@ -11,32 +15,96 @@ import (
 	utils "goSwitch/modules/utils"
 )
 
-func TestRateLimitBlocksExcessRequests(t *testing.T) {
-	const attempts = 20 // far past a burst of 1, so throttling must kick in
-	app := newTestApp(t, func(c *utils.Config) {
-		c.RateLimitRequestsPerSecond = 1
-		c.RateLimitBurst = 1
-	})
-	client := newClient(t)
+// slowRefill is a rate so low no token comes back during a test: after the burst of
+// one, the next request from the same client is always throttled.
+const slowRefill = 0.001
 
-	sawOK := false
-	sawThrottled := false
-	for i := 0; i < attempts && !sawThrottled; i++ {
-		switch status := app.get(t, client, "/").status; status {
-		case http.StatusOK:
-			sawOK = true
-		case http.StatusTooManyRequests:
-			sawThrottled = true
-		default:
-			t.Fatalf("GET / = %d, want 200 or 429", status)
+// oneRequestBudget allows each client IP a single request per test.
+func oneRequestBudget(c *utils.Config) {
+	c.RateLimitRequestsPerSecond = slowRefill
+	c.RateLimitBurst = 1
+}
+
+func TestRateLimitBlocksExcessRequests(t *testing.T) {
+	app := newTestApp(t, oneRequestBudget)
+
+	if status := app.get(t, http.DefaultClient, "/healthz").status; status != http.StatusOK {
+		t.Fatalf("first request = %d, want 200", status)
+	}
+	if status := app.get(t, http.DefaultClient, "/healthz").status; status != http.StatusTooManyRequests {
+		t.Fatalf("second request = %d, want 429", status)
+	}
+}
+
+// getFrom sends GET /healthz claiming, through X-Forwarded-For, to come from clientIP.
+func (a *testApp) getFrom(t *testing.T, clientIP string) int {
+	t.Helper()
+	req := newRequest(t, http.MethodGet, a.srv.URL+"/healthz", nil)
+	req.Header.Set(echo.HeaderXForwardedFor, clientIP)
+	return mustDo(t, http.DefaultClient, req).status
+}
+
+// TestRateLimitKeysOnForwardedForOnlyWhenTrusted checks X-Forwarded-For picks the
+// rate-limit key behind a trusted proxy only: otherwise any client could dodge the
+// limit by sending a new address each time.
+func TestRateLimitKeysOnForwardedForOnlyWhenTrusted(t *testing.T) {
+	const (
+		firstClient  = "203.0.113.1" // documentation-range public addresses
+		secondClient = "203.0.113.2"
+	)
+
+	for _, tc := range []struct {
+		trusted    bool
+		wantSecond int
+	}{
+		{trusted: true, wantSecond: http.StatusOK},
+		{trusted: false, wantSecond: http.StatusTooManyRequests},
+	} {
+		t.Run(fmt.Sprintf("trusted=%v", tc.trusted), func(t *testing.T) {
+			app := newTestApp(t, func(c *utils.Config) {
+				oneRequestBudget(c)
+				c.TrustProxyHeaders = tc.trusted
+			})
+
+			if status := app.getFrom(t, firstClient); status != http.StatusOK {
+				t.Fatalf("first client = %d, want 200", status)
+			}
+			if status := app.getFrom(t, secondClient); status != tc.wantSecond {
+				t.Fatalf("second client = %d, want %d", status, tc.wantSecond)
+			}
+		})
+	}
+}
+
+func TestStaticAssetsAreServed(t *testing.T) {
+	app := newTestApp(t, nil)
+
+	for path, contentType := range map[string]string{
+		"/favicon.ico":        "image/vnd.microsoft.icon",
+		"/assets/style.css":   "text/css; charset=utf-8",
+		"/assets/htmx.min.js": "text/javascript; charset=utf-8",
+		"/assets/sse.min.js":  "text/javascript; charset=utf-8",
+	} {
+		res := app.get(t, http.DefaultClient, path)
+		if res.status != http.StatusOK || res.header.Get(echo.HeaderContentType) != contentType {
+			t.Errorf("GET %s = %d %q, want 200 %q", path, res.status, res.header.Get(echo.HeaderContentType), contentType)
 		}
 	}
+}
 
-	if !sawOK {
-		t.Fatal("expected at least one request to succeed before throttling kicked in")
-	}
-	if !sawThrottled {
-		t.Fatal("expected the rate limiter to eventually respond with 429 Too Many Requests")
+// TestOversizedBodyIsRefused checks the body limit (1 MB) stops a huge form before any
+// handler parses it. It calls the router directly: over a real connection, net/http
+// lingers 500 ms before closing a connection whose body it did not read.
+func TestOversizedBodyIsRefused(t *testing.T) {
+	const overLimit = 1<<20 + 1 // one byte past BodyLimit("1M")
+	app := newTestApp(t, nil)
+
+	form := url.Values{"dim": {strings.Repeat("9", overLimit)}}
+	rec := httptest.NewRecorder()
+	app.wx.Server.ServeHTTP(rec, newRequest(t, http.MethodPost, "/reset", form))
+
+	if rec.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("POST /reset with a %d-byte field = %d, want 413", overLimit, rec.Code)
 	}
 }
 
@@ -84,8 +152,8 @@ func TestCrossOriginPostIsRefused(t *testing.T) {
 	app.joinGame(t, client)
 
 	for _, header := range []http.Header{
-		{"Sec-Fetch-Site": {"cross-site"}},
-		{"Origin": {"https://evil.example"}},
+		{echo.HeaderSecFetchSite: {"cross-site"}},
+		{echo.HeaderOrigin: {"https://evil.example"}},
 	} {
 		req := newRequest(t, http.MethodPost, app.srv.URL+"/switch?row=0&col=0", nil)
 		maps.Copy(req.Header, header)
@@ -96,7 +164,7 @@ func TestCrossOriginPostIsRefused(t *testing.T) {
 
 	req := newRequest(t, http.MethodPost, app.srv.URL+"/switch?row=0&col=0", nil)
 	req.Header.Set(headerHXRequest, "true")
-	req.Header.Set("Sec-Fetch-Site", "same-origin")
+	req.Header.Set(echo.HeaderSecFetchSite, "same-origin")
 	req.Header.Set(echo.HeaderOrigin, app.srv.URL)
 	res := mustDo(t, client, req)
 	if res.status != http.StatusOK {
