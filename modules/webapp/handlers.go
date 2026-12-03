@@ -98,34 +98,42 @@ func (wx *WebAppX) baseState() pageState {
 	}
 }
 
-// gameState is the page for sess's current game, answering the request with resp. The
-// caller holds sess's lock.
-func (wx *WebAppX) gameState(sess *session.Session, expired bool, resp pageResponse) pageState {
+// gameState is the page for game, answering the request with resp. The caller holds
+// the game's session lock (see session.Session.With).
+func (wx *WebAppX) gameState(game *session.Game, expired bool, resp pageResponse) pageState {
 	state := wx.baseState()
 	state.Config = configView{
-		Dim:                     sess.Dim,
-		Cheat:                   sess.Cheat,
-		ToggleSequence:          sess.ToggleSequence,
+		Dim:                     game.Dim,
+		Cheat:                   game.Cheat,
+		ToggleSequence:          game.ToggleSequence,
 		AvailableToggleSequence: wx.Config.AvailableToggleSequence,
 	}
-	state.Board = boardView(sess.Game.GetGrid())
-	state.Solution = sess.Game.GetPossibleSolution()
-	state.Moves = sess.Game.GetPreviousMoves()
-	state.Win = sess.Game.CheckWin()
+	state.Board = boardView(game.Grid.GetGrid())
+	state.Solution = game.Grid.GetPossibleSolution()
+	state.Moves = game.Grid.GetPreviousMoves()
+	state.Win = game.Grid.CheckWin()
 	state.Response = resp
 	state.Expired = expired
 
 	return state
 }
 
-// snapshot runs apply under sess's lock and returns the resulting page, answering with
-// apply's response. The lock is released before the caller renders, so a concurrent
-// request for the same session never waits on template execution or the network.
-func (wx *WebAppX) snapshot(sess *session.Session, expired bool, apply func() pageResponse) pageState {
-	sess.Lock()
-	defer sess.Unlock()
+// snapshot runs apply on sess's game under the session lock and returns the resulting
+// page, answering with apply's response. The lock is released before the caller
+// renders, so a concurrent request for the same session never waits on template
+// execution or the network.
+func (wx *WebAppX) snapshot(sess *session.Session, expired bool, apply func(*session.Game) pageResponse) pageState {
+	var state pageState
+	sess.With(func(game *session.Game) {
+		state = wx.gameState(game, expired, apply(game))
+	})
+	return state
+}
 
-	return wx.gameState(sess, expired, apply())
+// unchanged is the apply of a request that only shows the game: it succeeds without
+// touching it.
+func unchanged(*session.Game) pageResponse {
+	return okResponse()
 }
 
 func (wx *WebAppX) waitState() pageState {
@@ -197,7 +205,7 @@ func (wx *WebAppX) InitHTMX(c echo.Context) error {
 		slog.Debug(fmt.Sprintf("Serving session %s", sess.ID), logging.FuncAttrKey, logging.Caller())
 	}
 
-	return wx.render(c, wx.snapshot(sess, expired, okResponse))
+	return wx.render(c, wx.snapshot(sess, expired, unchanged))
 }
 
 // Reset deals the session a new board with the settings from the request's form.
@@ -212,13 +220,13 @@ func (wx *WebAppX) Reset(c echo.Context) error {
 		return wx.rejectParams(c, sess, expired, err)
 	}
 
-	return wx.render(c, wx.snapshot(sess, expired, func() pageResponse {
-		sess.Dim = settings.dim
-		sess.ToggleSequence = toggleSequence(settings.neighborhood, wx.Config.AvailableToggleSequence)
-		sess.Cheat = settings.cheat
-		sess.Game = grid.NewGrid(settings.dim, settings.neighborhood)
+	return wx.render(c, wx.snapshot(sess, expired, func(game *session.Game) pageResponse {
+		game.Dim = settings.dim
+		game.ToggleSequence = toggleSequence(settings.neighborhood, wx.Config.AvailableToggleSequence)
+		game.Cheat = settings.cheat
+		game.Grid = grid.NewGrid(settings.dim, settings.neighborhood)
 		if debugEnabled() {
-			slog.Debug(fmt.Sprintf("Possible solution: %v\nGame Layout:\n%s", sess.Game.GetPossibleSolution(), sess.Game),
+			slog.Debug(fmt.Sprintf("Possible solution: %v\nGame Layout:\n%s", game.Grid.GetPossibleSolution(), game.Grid),
 				logging.FuncAttrKey, logging.Caller())
 		}
 		return okResponse()
@@ -232,14 +240,14 @@ func (wx *WebAppX) RevertMove(c echo.Context) error {
 		return err
 	}
 
-	return wx.render(c, wx.snapshot(sess, expired, func() pageResponse {
-		pos, ok := sess.Game.PopLastMove()
+	return wx.render(c, wx.snapshot(sess, expired, func(game *session.Game) pageResponse {
+		pos, ok := game.Grid.PopLastMove()
 		if !ok {
 			slog.Info(errNothingToRevert, logging.FuncAttrKey, logging.Caller())
 			return pageResponse{Status: statusError, Error: errNothingToRevert}
 		}
-		sess.Game.Switch(pos)
-		debugMoves(sess.Game)
+		game.Grid.Switch(pos)
+		debugMoves(game.Grid)
 		return okResponse()
 	}))
 }
@@ -256,17 +264,17 @@ func (wx *WebAppX) Switch(c echo.Context) error {
 		return wx.rejectParams(c, sess, expired, err)
 	}
 
-	return wx.render(c, wx.snapshot(sess, expired, func() pageResponse {
+	return wx.render(c, wx.snapshot(sess, expired, func(game *session.Game) pageResponse {
 		// Bounds-checked here, not while parsing: they depend on the session's board.
-		game := sess.Game
-		if row < 0 || row >= game.Dim || col < 0 || col >= game.Dim {
+		board := game.Grid
+		if row < 0 || row >= board.Dim || col < 0 || col >= board.Dim {
 			slog.Warn(errSwitchOutOfBounds.Error(), logging.FuncAttrKey, logging.Caller())
 			return paramsError(errSwitchOutOfBounds)
 		}
-		pos := game.Dim*row + col
-		game.Switch(pos)
-		game.RecordMove(pos)
-		debugMoves(game)
+		pos := board.Dim*row + col
+		board.Switch(pos)
+		board.RecordMove(pos)
+		debugMoves(board)
 		return okResponse()
 	}))
 }
@@ -275,14 +283,14 @@ func (wx *WebAppX) Switch(c echo.Context) error {
 // error.
 func (wx *WebAppX) rejectParams(c echo.Context, sess *session.Session, expired bool, err error) error {
 	slog.Warn(paramsErrorPrefix+err.Error(), logging.FuncAttrKey, logging.Caller())
-	return wx.render(c, wx.snapshot(sess, expired, func() pageResponse { return paramsError(err) }))
+	return wx.render(c, wx.snapshot(sess, expired, func(*session.Game) pageResponse { return paramsError(err) }))
 }
 
-// debugMoves logs game's move history and board when Debug logging is on. The caller
-// holds the session's lock.
-func debugMoves(game *grid.Grid) {
+// debugMoves logs board's move history and squares when Debug logging is on. The
+// caller holds the session's lock.
+func debugMoves(board *grid.Grid) {
 	if !debugEnabled() {
 		return
 	}
-	slog.Debug(fmt.Sprintf("Move History: %v\nGame Layout:\n%s", game.GetPreviousMoves(), game), logging.FuncAttrKey, logging.Caller())
+	slog.Debug(fmt.Sprintf("Move History: %v\nGame Layout:\n%s", board.GetPreviousMoves(), board), logging.FuncAttrKey, logging.Caller())
 }

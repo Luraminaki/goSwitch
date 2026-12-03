@@ -40,7 +40,7 @@ func BenchmarkRenderGame(b *testing.B) {
 			b.ReportAllocs()
 			for b.Loop() {
 				c := app.wx.Server.NewContext(req, &discardWriter{header: http.Header{}})
-				if err := app.wx.render(c, app.wx.snapshot(sess, false, okResponse)); err != nil {
+				if err := app.wx.render(c, app.wx.snapshot(sess, false, unchanged)); err != nil {
 					b.Fatal(err)
 				}
 			}

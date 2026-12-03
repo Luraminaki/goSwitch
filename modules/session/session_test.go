@@ -74,9 +74,11 @@ func TestClaimCreatesThenTouchesSameSession(t *testing.T) {
 	if !ok {
 		t.Fatal("Claim() failed on an empty manager with capacity available")
 	}
-	if sess.Dim != 3 {
-		t.Errorf("new session Dim = %d, want 3 (from config default)", sess.Dim)
-	}
+	sess.With(func(game *Game) {
+		if game.Dim != 3 {
+			t.Errorf("new session Dim = %d, want 3 (from config default)", game.Dim)
+		}
+	})
 
 	clock.Advance(time.Minute)
 
@@ -87,8 +89,8 @@ func TestClaimCreatesThenTouchesSameSession(t *testing.T) {
 	if again != sess {
 		t.Fatal("Claim() on an existing id returned a different *Session")
 	}
-	if !again.LastUpdatedAt.Equal(clock.Now()) {
-		t.Fatalf("Claim() did not bump LastUpdatedAt: got %v, want %v", again.LastUpdatedAt, clock.Now())
+	if !again.lastUpdatedAt.Equal(clock.Now()) {
+		t.Fatalf("Claim() did not bump lastUpdatedAt: got %v, want %v", again.lastUpdatedAt, clock.Now())
 	}
 
 	if got := m.Count(); got != 1 {
@@ -239,7 +241,7 @@ func TestClaimRefusesWhenFullAndNothingEvictable(t *testing.T) {
 
 // TestClaimSkipsEvictingActivelyLockedSession is a regression test for a session-
 // orphaning race: a session past its TTL/idle deadline that's still locked by an
-// in-flight request (simulated here by holding sess.Lock() directly) must not be
+// in-flight request (simulated here by claiming from inside sess.With) must not be
 // deleted out from under it -- eviction should skip it and leave the new client
 // waiting, rather than silently discarding the locked request's in-progress work.
 func TestClaimSkipsEvictingActivelyLockedSession(t *testing.T) {
@@ -248,16 +250,14 @@ func TestClaimSkipsEvictingActivelyLockedSession(t *testing.T) {
 	sess, _, _ := m.Claim("a")
 	clock.Advance(pastTTL)
 
-	sess.Lock() // simulate an in-flight handler mid-request on "a"
-
-	if _, ok, _ := m.Claim("b"); ok {
-		t.Fatal("Claim(b) should have failed: 'a' is expired but actively locked, so nothing was evictable")
-	}
-	if got := m.Count(); got != 1 {
-		t.Fatalf("Count() = %d, want 1 -- the locked, in-use session must still be present", got)
-	}
-
-	sess.Unlock() // the simulated handler finishes
+	sess.With(func(*Game) { // an in-flight handler mid-request on "a"
+		if _, ok, _ := m.Claim("b"); ok {
+			t.Fatal("Claim(b) should have failed: 'a' is expired but actively locked, so nothing was evictable")
+		}
+		if got := m.Count(); got != 1 {
+			t.Fatalf("Count() = %d, want 1 -- the locked, in-use session must still be present", got)
+		}
+	})
 
 	if _, ok, _ := m.Claim("b"); !ok {
 		t.Fatal("Claim(b) should have succeeded once 'a' was no longer locked")
@@ -283,9 +283,7 @@ func TestClaimConcurrentNeverExceedsCapacity(t *testing.T) {
 			id := fmt.Sprintf("client-%d", i)
 			for range claimsEach {
 				if sess, ok, _ := m.Claim(id); ok {
-					sess.Lock()
-					_ = sess.Dim
-					sess.Unlock()
+					sess.With(func(game *Game) { _ = game.Dim })
 				}
 			}
 		}()
@@ -329,9 +327,11 @@ func TestClaimServesLockedSessionPastTTL(t *testing.T) {
 	sess, _, _ := m.Claim("a")
 	clock.Advance(pastTTL)
 
-	sess.Lock()
-	again, ok, expired := m.Claim("a")
-	sess.Unlock()
+	var (
+		again       *Session
+		ok, expired bool
+	)
+	sess.With(func(*Game) { again, ok, expired = m.Claim("a") })
 
 	if again != sess || !ok || expired {
 		t.Fatalf("Claim(a) while locked = (same=%v, ok=%v, expired=%v), want the same session, ok, not expired", again == sess, ok, expired)

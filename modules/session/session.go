@@ -13,24 +13,39 @@ import (
 	grid "goSwitch/modules/grid"
 )
 
-// Session holds one client's isolated game state. Dim, Cheat, ToggleSequence, and Game
-// are guarded by the embedded sync.Mutex -- callers must sess.Lock()/sess.Unlock()
-// around any access. CreatedAt and LastUpdatedAt are a different lock domain, owned by
-// Manager: CreatedAt is written once at construction (under m.mu, before the session is
-// ever handed out) and never changes afterward, so reading it is safe without any lock;
-// LastUpdatedAt is repeatedly bumped by Claim under m.mu and must not be read directly
-// from outside the session package -- use Manager.SessionMaxAge for the one thing
-// callers actually need it for (the session's remaining TTL).
-type Session struct {
-	ID             string
-	Dim            int
-	Cheat          bool
+// Game is a session's game: its settings and its board. Session.With is the only way
+// to reach it, so it is never touched without the session's lock.
+type Game struct {
+	// Dim is the board size.
+	Dim int
+	// Cheat shows the dealt solution on the page.
+	Cheat bool
+	// ToggleSequence holds, per available pattern, whether the board uses it.
 	ToggleSequence []bool
-	Game           *grid.Grid
-	CreatedAt      time.Time
-	LastUpdatedAt  time.Time
+	// Grid is the board being played.
+	Grid *grid.Grid
+}
 
-	sync.Mutex
+// Session holds one client's isolated game. Its lock serializes the requests of that
+// client; the timestamps belong to the Manager, which guards them with its own lock.
+type Session struct {
+	// ID is the session's identifier, the client's cookie value. It never changes.
+	ID string
+
+	mu   sync.Mutex
+	game Game // guarded by mu
+
+	createdAt     time.Time // set before the session is shared, then read-only
+	lastUpdatedAt time.Time // guarded by Manager.mu
+}
+
+// With runs fn on the session's game while holding the session's lock, so concurrent
+// requests for one session take turns. fn must not keep game past its return.
+func (s *Session) With(fn func(game *Game)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	fn(&s.game)
 }
 
 // idBytes is how many random bytes a session ID carries; NewID hex-encodes them.
@@ -104,7 +119,7 @@ func NewManager(cfg *config.Config, now func() time.Time) *Manager {
 	}
 }
 
-// Claim returns the existing session for id, bumping its LastUpdatedAt (expired=false:
+// Claim returns the existing session for id, bumping its last-update time (expired=false:
 // an active touch is never an expiry). An existing session past its TTL counts as gone:
 // it is evicted and replaced like any other expired one. If no session exists for id,
 // Claim tries to create one, opportunistically evicting TTL-expired then idle-timed-out
@@ -121,7 +136,7 @@ func (m *Manager) Claim(id string) (sess *Session, ok bool, expired bool) {
 	// A session still locked by an in-flight request can't be evicted; it is served
 	// as-is and replaced on a later request.
 	if s, found := m.sessions[id]; found && (!m.pastTTL(s, now) || !m.evictLocked(id, s, now)) {
-		s.LastUpdatedAt = now
+		s.lastUpdatedAt = now
 		m.mu.Unlock()
 		return s, true, false
 	}
@@ -144,8 +159,8 @@ func (m *Manager) Claim(id string) (sess *Session, ok bool, expired bool) {
 	// s is already reserved in the map and locked (see reserveSessionLocked), so a
 	// concurrent evict pass will correctly skip it via TryLock instead of deleting a
 	// still-being-built session out from under this goroutine.
-	s.Game = grid.NewGrid(s.Dim, neighborhood)
-	s.Unlock()
+	s.game.Grid = grid.NewGrid(s.game.Dim, neighborhood)
+	s.mu.Unlock()
 
 	return s, true, wasExpired
 }
@@ -164,7 +179,7 @@ func (m *Manager) Count() int {
 // of a fixed MaxAge that keeps rolling forward on every request regardless of how close
 // the session actually is to being evicted.
 func (m *Manager) SessionMaxAge(sess *Session) time.Duration {
-	remaining := m.ttl - m.now().Sub(sess.CreatedAt)
+	remaining := m.ttl - m.now().Sub(sess.createdAt)
 	if remaining < 0 {
 		return 0
 	}
@@ -175,18 +190,20 @@ func (m *Manager) SessionMaxAge(sess *Session) time.Duration {
 // bookkeeping is correct the instant this returns) and takes its lock before
 // releasing m.mu, so Claim can build the -- potentially slow -- Grid outside the
 // manager lock without any other goroutine observing a half-built session (they'd
-// block on sess.Lock() first, per this package's existing locking convention). The
-// caller must set s.Game and call s.Unlock() once construction finishes.
+// block on the session's lock first). The caller must set the game's Grid and unlock
+// s.mu once construction finishes.
 func (m *Manager) reserveSessionLocked(id string, now time.Time) (s *Session, neighborhood []int) {
 	s = &Session{
-		ID:             id,
-		Dim:            m.defaultDim,
-		Cheat:          m.defaultCheat,
-		ToggleSequence: append([]bool(nil), m.defaultToggleSequence...),
-		CreatedAt:      now,
-		LastUpdatedAt:  now,
+		ID: id,
+		game: Game{
+			Dim:            m.defaultDim,
+			Cheat:          m.defaultCheat,
+			ToggleSequence: append([]bool(nil), m.defaultToggleSequence...),
+		},
+		createdAt:     now,
+		lastUpdatedAt: now,
 	}
-	s.Lock()
+	s.mu.Lock()
 
 	m.sessions[id] = s
 
@@ -209,7 +226,7 @@ func (m *Manager) makeRoomLocked(now time.Time) bool {
 
 // pastTTL reports whether s has outlived the absolute session lifetime at now.
 func (m *Manager) pastTTL(s *Session, now time.Time) bool {
-	return now.Sub(s.CreatedAt) >= m.ttl
+	return now.Sub(s.createdAt) >= m.ttl
 }
 
 func (m *Manager) evictExpiredLocked(now time.Time) {
@@ -222,24 +239,24 @@ func (m *Manager) evictExpiredLocked(now time.Time) {
 
 func (m *Manager) evictIdleLocked(now time.Time) {
 	for id, s := range m.sessions {
-		if now.Sub(s.LastUpdatedAt) >= m.idleTimeout {
+		if now.Sub(s.lastUpdatedAt) >= m.idleTimeout {
 			m.evictLocked(id, s, now)
 		}
 	}
 }
 
 // evictLocked removes id from the map, but only if sess isn't actively in use. A
-// session held by an in-flight request (sess.Lock() already taken by a handler, or by
+// session held by an in-flight request (its lock taken by Session.With, or by
 // reserveSessionLocked while a new Grid is still being built) fails TryLock and is left
 // in place for this pass, instead of being deleted -- and its in-progress work silently
 // discarded -- out from under whoever holds it. It reports whether id was evicted.
 func (m *Manager) evictLocked(id string, sess *Session, now time.Time) bool {
-	if !sess.TryLock() {
+	if !sess.mu.TryLock() {
 		return false
 	}
 	delete(m.sessions, id)
 	m.expiredIDs[id] = now
-	sess.Unlock()
+	sess.mu.Unlock()
 	return true
 }
 

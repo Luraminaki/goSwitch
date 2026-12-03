@@ -74,7 +74,7 @@ func (wx *WebAppX) Wait(c echo.Context) error {
 // already sent, so failures are only logged: an error returned to Echo would make it
 // try to write an error response into the open stream.
 func (wx *WebAppX) sendReady(c echo.Context, sess *session.Session) {
-	state := wx.snapshot(sess, false, okResponse)
+	state := wx.snapshot(sess, false, unchanged)
 
 	var buf bytes.Buffer
 	if err := c.Echo().Renderer.Render(&buf, "game", state, c); err != nil {
