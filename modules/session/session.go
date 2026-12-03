@@ -6,7 +6,6 @@ package session
 import (
 	"crypto/rand"
 	"encoding/hex"
-	"fmt"
 	"sync"
 	"time"
 
@@ -37,15 +36,13 @@ type Session struct {
 // idBytes is how many random bytes a session ID carries; NewID hex-encodes them.
 const idBytes = 16
 
-// NewID returns a random, URL/cookie-safe session identifier. Callers must handle a
-// non-nil error explicitly (e.g. render an error response) rather than relying on a
-// panic + recover-middleware safety net.
-func NewID() (string, error) {
+// NewID returns a random, URL/cookie-safe session identifier. It cannot fail:
+// crypto/rand.Read never returns an error (since Go 1.24 it crashes the program
+// instead when the OS has no randomness to give).
+func NewID() string {
 	b := make([]byte, idBytes)
-	if _, err := rand.Read(b); err != nil {
-		return "", fmt.Errorf("session: failed to generate a random id: %w", err)
-	}
-	return hex.EncodeToString(b), nil
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
 }
 
 // ValidID reports whether id has the exact shape NewID produces: 2*idBytes lowercase

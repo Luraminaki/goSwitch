@@ -53,11 +53,7 @@ func TestNewIDIsUniqueAndWellFormed(t *testing.T) {
 	seen := make(map[string]bool, ids)
 
 	for range ids {
-		id, err := NewID()
-		if err != nil {
-			t.Fatalf("NewID() returned an error: %v", err)
-		}
-
+		id := NewID()
 		if _, err := hex.DecodeString(id); err != nil {
 			t.Fatalf("NewID() = %q is not valid hex: %v", id, err)
 		}
@@ -370,10 +366,7 @@ func TestPruneExpiredIDs(t *testing.T) {
 }
 
 func TestValidID(t *testing.T) {
-	id, err := NewID()
-	if err != nil {
-		t.Fatalf("NewID() returned an error: %v", err)
-	}
+	id := NewID()
 	if !ValidID(id) {
 		t.Fatalf("ValidID(%q) = false for a NewID() value", id)
 	}

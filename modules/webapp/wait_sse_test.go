@@ -175,10 +175,7 @@ func TestWaitRenderErrorIsSwallowed(t *testing.T) {
 	app := newTestApp(t, nil)
 	app.wx.Server.Renderer = failingRenderer{}
 
-	id, err := session.NewID()
-	if err != nil {
-		t.Fatalf("NewID() failed: %v", err)
-	}
+	id := session.NewID()
 	req := httptest.NewRequest(http.MethodGet, "/wait", nil)
 	req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: id}) //nolint:gosec // a request cookie: Secure/HttpOnly/SameSite only exist on responses
 	rec := httptest.NewRecorder()

@@ -4,7 +4,6 @@
 package webapp
 
 import (
-	"fmt"
 	"log/slog"
 	"math"
 	"net/http"
@@ -90,12 +89,7 @@ func (wx *WebAppX) withSession(c echo.Context) (sess *session.Session, expired b
 // with a follow-up request that carries the cookie back; only that request claims a
 // slot, which crawlers, health checks and other cookieless clients never send.
 func (wx *WebAppX) startVisit(c echo.Context) error {
-	id, err := session.NewID()
-	if err != nil {
-		slog.Error(fmt.Sprintf("session.NewID failed: %v", err), logging.FuncAttrKey, logging.Caller())
-		return c.NoContent(http.StatusInternalServerError)
-	}
-
+	id := session.NewID()
 	wx.setSessionCookie(c, id, wx.Config.SessionTTLSeconds)
 	state := wx.baseState()
 	state.Starting = true
