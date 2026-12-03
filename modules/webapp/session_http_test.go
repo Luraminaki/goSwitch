@@ -90,7 +90,7 @@ func TestCapacityRendersWaitingRoom(t *testing.T) {
 }
 
 // TestHandlersRenderWaitingPageAtCapacity checks Reset, Switch and RevertMove -- not
-// just InitHTMX -- fall back to the waiting page instead of dereferencing a nil
+// just Index -- fall back to the waiting page instead of dereferencing a nil
 // session when the client has no slot.
 func TestHandlersRenderWaitingPageAtCapacity(t *testing.T) {
 	app := newTestApp(t, oneSlot)

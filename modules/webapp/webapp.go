@@ -78,7 +78,7 @@ type WebAppX struct {
 	// uncapped by MaxSessions -- without this, a client that never gets (or doesn't
 	// even have) a real session could still hold an unbounded number of open SSE
 	// connections/goroutines.
-	waitingConns atomic.Int32
+	waitingConns atomic.Int64
 
 	// waitPollInterval is how often Wait rechecks for a free slot: the config's
 	// SessionWaitCheckIntervalSeconds in production, shortened by tests.
@@ -159,7 +159,7 @@ func newServer(cfg *config.Config, renderer echo.Renderer) *echo.Echo {
 // RegisterRoutes binds every game route to its handler, so main and the tests serve
 // the exact same route table.
 func (wx *WebAppX) RegisterRoutes() {
-	wx.Server.GET("/", wx.InitHTMX)
+	wx.Server.GET("/", wx.Index)
 	wx.Server.POST("/reset", wx.Reset)
 	wx.Server.POST("/switch", wx.Switch)
 	wx.Server.POST("/revert", wx.RevertMove)

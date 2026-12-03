@@ -5,6 +5,7 @@ package grid
 
 import (
 	"math/rand/v2"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -55,7 +56,7 @@ func (runtimeSource) Uint64() uint64 {
 }
 
 // NewGrid builds a dim x dim board using neighborhood as the active toggle patterns,
-// scrambled by a random sequence of Switch moves that GetPossibleSolution reports.
+// scrambled by a random sequence of Switch moves that Solution reports.
 // dim must be >= 1: dim <= 0 panics, and dim == 1 is a trivial single-cell board that
 // is always won. Callers must reject Degenerate (dim, neighborhood) pairs first: no
 // unsolved board exists for them, so NewGrid gives up after maxInitAttempts and
@@ -172,23 +173,25 @@ func (g *Grid) Switch(pos int) {
 	}
 }
 
-// GetGrid returns a defensive copy of the board, safe to read after the caller
-// releases whatever lock was guarding this Grid.
-func (g *Grid) GetGrid() [][]int {
-	customGrid := make([][]int, g.Dim)
-	for idx := 0; idx < g.Dim; idx++ {
-		row := make([]int, g.Dim)
-		copy(row, g.grid[g.Dim*idx:(idx+1)*g.Dim])
-		customGrid[idx] = row
+// Board returns a copy of the board as rows of square states (0 or 1), safe to read
+// after the caller releases whatever lock was guarding this Grid.
+func (g *Grid) Board() [][]int {
+	board := make([][]int, g.Dim)
+	for row := range board {
+		board[row] = slices.Clone(g.grid[row*g.Dim : (row+1)*g.Dim])
 	}
-	return customGrid
+	return board
 }
 
-func (g *Grid) GetPossibleSolution() []int {
+// Solution returns a copy of the moves the board was dealt with, in ascending order
+// (nil if none): switching each of them once solves the fresh board.
+func (g *Grid) Solution() []int {
 	return append([]int(nil), g.solution...)
 }
 
-func (g *Grid) GetPreviousMoves() []int {
+// Moves returns a copy of the recorded moves still in effect (see RecordMove), oldest
+// first, or nil when there are none.
+func (g *Grid) Moves() []int {
 	return append([]int(nil), g.moveHistory...)
 }
 
@@ -200,11 +203,9 @@ func (g *Grid) GetPreviousMoves() []int {
 // have a net effect, in the order they last took effect, instead of growing
 // unboundedly every time a player reclicks the same cell.
 func (g *Grid) RecordMove(pos int) {
-	for i, m := range g.moveHistory {
-		if m == pos {
-			g.moveHistory = append(g.moveHistory[:i], g.moveHistory[i+1:]...)
-			return
-		}
+	if i := slices.Index(g.moveHistory, pos); i >= 0 {
+		g.moveHistory = slices.Delete(g.moveHistory, i, i+1)
+		return
 	}
 	g.moveHistory = append(g.moveHistory, pos)
 }

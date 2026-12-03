@@ -108,9 +108,9 @@ func (wx *WebAppX) gameState(game *session.Game, expired bool, resp pageResponse
 		ToggleSequence:          game.ToggleSequence,
 		AvailableToggleSequence: wx.Config.AvailableToggleSequence,
 	}
-	state.Board = boardView(game.Grid.GetGrid())
-	state.Solution = game.Grid.GetPossibleSolution()
-	state.Moves = game.Grid.GetPreviousMoves()
+	state.Board = boardView(game.Grid.Board())
+	state.Solution = game.Grid.Solution()
+	state.Moves = game.Grid.Moves()
 	state.Win = game.Grid.CheckWin()
 	state.Response = resp
 	state.Expired = expired
@@ -191,8 +191,8 @@ func renderTemplate(c echo.Context, name string, state pageState) error {
 	return c.HTMLBlob(http.StatusOK, buf.Bytes())
 }
 
-// InitHTMX serves the page for the client's session as it stands.
-func (wx *WebAppX) InitHTMX(c echo.Context) error {
+// Index serves the page for the client's session as it stands.
+func (wx *WebAppX) Index(c echo.Context) error {
 	sess, expired, handled, err := wx.withSession(c)
 	if handled {
 		return err
@@ -226,7 +226,7 @@ func (wx *WebAppX) Reset(c echo.Context) error {
 		game.Cheat = settings.cheat
 		game.Grid = grid.NewGrid(settings.dim, settings.neighborhood)
 		if debugEnabled() {
-			slog.Debug(fmt.Sprintf("Possible solution: %v\nGame Layout:\n%s", game.Grid.GetPossibleSolution(), game.Grid),
+			slog.Debug(fmt.Sprintf("Possible solution: %v\nGame Layout:\n%s", game.Grid.Solution(), game.Grid),
 				logging.FuncAttrKey, logging.Caller())
 		}
 		return okResponse()
@@ -292,5 +292,5 @@ func debugMoves(board *grid.Grid) {
 	if !debugEnabled() {
 		return
 	}
-	slog.Debug(fmt.Sprintf("Move History: %v\nGame Layout:\n%s", board.GetPreviousMoves(), board), logging.FuncAttrKey, logging.Caller())
+	slog.Debug(fmt.Sprintf("Move History: %v\nGame Layout:\n%s", board.Moves(), board), logging.FuncAttrKey, logging.Caller())
 }

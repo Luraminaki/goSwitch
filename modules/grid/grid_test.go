@@ -32,7 +32,7 @@ var allNeighborhoods = [][]int{
 
 // TestNewGridBoardsAreSolvable is a regression test for unwinnable boards: every board
 // dealt for a non-degenerate pair must be unsolved, well-formed, and solved by its own
-// GetPossibleSolution. The old degenerate fallback flipped one raw cell and returned an
+// Solution. The old degenerate fallback flipped one raw cell and returned an
 // empty solution for a board no move sequence could solve.
 func TestNewGridBoardsAreSolvable(t *testing.T) {
 	rng := newTestRand()
@@ -53,14 +53,14 @@ func TestNewGridBoardsAreSolvable(t *testing.T) {
 func assertSolvableBoard(t *testing.T, g *Grid, dim int, neighborhood []int) {
 	t.Helper()
 
-	if board := g.GetGrid(); g.Dim != dim || len(board) != dim || len(board[0]) != dim {
+	if board := g.Board(); g.Dim != dim || len(board) != dim || len(board[0]) != dim {
 		t.Fatalf("dim=%d: got board %v (Dim=%d)", dim, board, g.Dim)
 	}
 	if g.CheckWin() {
 		t.Fatalf("dim=%d neighborhood=%v: NewGrid dealt an already-won board", dim, neighborhood)
 	}
 
-	solution := g.GetPossibleSolution()
+	solution := g.Solution()
 	if !slices.IsSorted(solution) {
 		t.Fatalf("solution %v is not sorted ascending", solution)
 	}
@@ -72,7 +72,7 @@ func assertSolvableBoard(t *testing.T, g *Grid, dim int, neighborhood []int) {
 	}
 	if !g.CheckWin() {
 		t.Fatalf("dim=%d neighborhood=%v: solution %v does not solve the board, left: %v",
-			dim, neighborhood, solution, g.GetGrid())
+			dim, neighborhood, solution, g.Board())
 	}
 }
 
@@ -191,51 +191,51 @@ func TestSwitchOutOfBoundsIsNoOp(t *testing.T) {
 	}
 }
 
-func TestGetGridReturnsDefensiveCopy(t *testing.T) {
+func TestBoardReturnsDefensiveCopy(t *testing.T) {
 	g := &Grid{Dim: 2, grid: []int{1, 0, 0, 1}}
 
-	board := g.GetGrid()
+	board := g.Board()
 	board[0][0] = 99
 	board[1][1] = 42
 
 	if g.grid[0] != 1 || g.grid[3] != 1 {
-		t.Fatalf("mutating GetGrid()'s result affected the underlying grid: %v", g.grid)
+		t.Fatalf("mutating Board()'s result affected the underlying grid: %v", g.grid)
 	}
 }
 
-func TestGetPossibleSolutionReturnsDefensiveCopy(t *testing.T) {
+func TestSolutionReturnsDefensiveCopy(t *testing.T) {
 	g := &Grid{solution: []int{1, 2, 3}}
 
-	sol := g.GetPossibleSolution()
+	sol := g.Solution()
 	sol[0] = 99
 
 	if g.solution[0] != 1 {
-		t.Fatalf("mutating GetPossibleSolution()'s result affected internal state: %v", g.solution)
+		t.Fatalf("mutating Solution()'s result affected internal state: %v", g.solution)
 	}
 }
 
-// TestGetPreviousMovesReturnsDefensiveCopy is a regression test: GetPreviousMoves
-// must copy g.moveHistory on the way out, matching every other Get* accessor, so a
+// TestMovesReturnsDefensiveCopy is a regression test: Moves
+// must copy g.moveHistory on the way out, matching the other accessors, so a
 // caller mutating its result can't reach back in and corrupt internal state.
-func TestGetPreviousMovesReturnsDefensiveCopy(t *testing.T) {
+func TestMovesReturnsDefensiveCopy(t *testing.T) {
 	g := &Grid{}
 
-	if moves := g.GetPreviousMoves(); moves != nil {
-		t.Fatalf("GetPreviousMoves() on a fresh Grid = %v, want nil", moves)
+	if moves := g.Moves(); moves != nil {
+		t.Fatalf("Moves() on a fresh Grid = %v, want nil", moves)
 	}
 
 	g.RecordMove(1)
 	g.RecordMove(2)
 	g.RecordMove(3)
 
-	moves := g.GetPreviousMoves()
+	moves := g.Moves()
 	if len(moves) != 3 || moves[0] != 1 || moves[1] != 2 || moves[2] != 3 {
-		t.Fatalf("GetPreviousMoves() = %v, want [1 2 3]", moves)
+		t.Fatalf("Moves() = %v, want [1 2 3]", moves)
 	}
 
 	moves[0] = 99
 	if g.moveHistory[0] != 1 {
-		t.Fatalf("mutating GetPreviousMoves()'s result affected internal state: %v", g.moveHistory)
+		t.Fatalf("mutating Moves()'s result affected internal state: %v", g.moveHistory)
 	}
 }
 
@@ -248,25 +248,25 @@ func TestRecordMoveTogglesMembership(t *testing.T) {
 	g := &Grid{}
 
 	g.RecordMove(0)
-	if moves := g.GetPreviousMoves(); len(moves) != 1 || moves[0] != 0 {
+	if moves := g.Moves(); len(moves) != 1 || moves[0] != 0 {
 		t.Fatalf("after RecordMove(0), moves = %v, want [0]", moves)
 	}
 
 	g.RecordMove(4)
-	if moves := g.GetPreviousMoves(); len(moves) != 2 || moves[0] != 0 || moves[1] != 4 {
+	if moves := g.Moves(); len(moves) != 2 || moves[0] != 0 || moves[1] != 4 {
 		t.Fatalf("after RecordMove(0), RecordMove(4), moves = %v, want [0 4]", moves)
 	}
 
 	// Reclicking 0 (not the most recent entry) should cancel it out, leaving 4 as
 	// the sole (and now most recent) still-effective move.
 	g.RecordMove(0)
-	if moves := g.GetPreviousMoves(); len(moves) != 1 || moves[0] != 4 {
+	if moves := g.Moves(); len(moves) != 1 || moves[0] != 4 {
 		t.Fatalf("after re-recording 0, moves = %v, want [4]", moves)
 	}
 
 	// Re-clicking 4 a third time overall (present once) should remove it entirely.
 	g.RecordMove(4)
-	if moves := g.GetPreviousMoves(); moves != nil {
+	if moves := g.Moves(); moves != nil {
 		t.Fatalf("after canceling out the only remaining move, moves = %v, want nil", moves)
 	}
 }
@@ -288,7 +288,7 @@ func TestPopLastMove(t *testing.T) {
 	if !ok || pos != 2 {
 		t.Fatalf("PopLastMove() = (%d, %v), want (2, true)", pos, ok)
 	}
-	if moves := g.GetPreviousMoves(); len(moves) != 1 || moves[0] != 1 {
+	if moves := g.Moves(); len(moves) != 1 || moves[0] != 1 {
 		t.Fatalf("after popping 2, moves = %v, want [1]", moves)
 	}
 

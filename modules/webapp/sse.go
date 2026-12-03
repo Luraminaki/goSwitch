@@ -31,7 +31,7 @@ func (wx *WebAppX) Wait(c echo.Context) error {
 		return c.NoContent(http.StatusBadRequest)
 	}
 
-	if wx.waitingConns.Add(1) > int32(wx.Config.MaxWaitingConnections) { //nolint:gosec // MaxWaitingConnections is validated >= 1 at startup, never near int32's range
+	if wx.waitingConns.Add(1) > int64(wx.Config.MaxWaitingConnections) {
 		wx.waitingConns.Add(-1)
 		slog.Warn("Wait -- rejected: too many concurrent waiting connections", logging.FuncAttrKey, logging.Caller())
 		return c.NoContent(http.StatusServiceUnavailable)
