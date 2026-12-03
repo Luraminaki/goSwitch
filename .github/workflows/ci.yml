@@ -59,8 +59,10 @@ jobs:
       - name: Test
         run: go test ./... -timeout 120s
 
+      # Pinned like golangci-lint below: a new govulncheck release should be a reviewed bump,
+      # not something that changes under an unchanged commit.
       - name: Vulnerability check
-        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
 
   lint:
     name: Lint
@@ -80,7 +82,7 @@ jobs:
 
       # See the identical step in the test job above: setup-go pins GOTOOLCHAIN=local,
       # which would otherwise leave golangci-lint's own build/analysis on whatever patch
-      # setup-go had cataloged instead of go.mod's `toolchain go1.26.5`.
+      # setup-go had cataloged instead of go.mod's `toolchain` line.
       - name: Allow go.mod's toolchain directive to upgrade the patch version
         run: echo "GOTOOLCHAIN=auto" >> "$GITHUB_ENV"
 
