@@ -7,7 +7,15 @@ follows [Semantic Versioning](https://semver.org/); the project is still
 The current version lives in [VERSION](VERSION) and is embedded into the
 binary at build time -- it's also shown as a badge in the running app.
 
-## 0.6.0-alpha
+## Unreleased
+
+- **Security:** 24 known vulnerabilities reachable from goSwitch's code (`govulncheck`),
+  fixed by updating the Go toolchain to go1.26.11 (`net/http`, `crypto/tls`, `crypto/x509`,
+  `html/template`, `net/textproto`, `encoding/asn1`), Echo to v4.16.5 and `golang.org/x/net`
+  to v0.63.0 (with `x/crypto`, `x/sys` and `x/text` as they require). `go.mod`'s `go` line now
+  reads `1.26.0`: the updated modules declare that three-part form, which the bare `1.26`
+  ranks below.
+
 
 Full-codebase review (89 findings, triaged Critical -> High -> Medium -> Low/Info)
 and a CI toolchain fix, in that order:
