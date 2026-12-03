@@ -3,6 +3,7 @@ package webapp
 import (
 	"net/http"
 	"testing"
+	"time"
 
 	utils "goSwitch/modules/utils"
 )
@@ -33,5 +34,22 @@ func TestRateLimitBlocksExcessRequests(t *testing.T) {
 	}
 	if !sawThrottled {
 		t.Fatal("expected the rate limiter to eventually respond with 429 Too Many Requests")
+	}
+}
+
+// TestServerTimeouts checks the slow-client guards are set, and that no WriteTimeout
+// is, which would cut /wait's long-lived streams.
+func TestServerTimeouts(t *testing.T) {
+	app := newTestApp(t, nil)
+	server := app.wx.Server.Server
+
+	if server.ReadHeaderTimeout != 10*time.Second {
+		t.Errorf("ReadHeaderTimeout = %v, want 10s", server.ReadHeaderTimeout)
+	}
+	if server.IdleTimeout != 2*time.Minute {
+		t.Errorf("IdleTimeout = %v, want 2m", server.IdleTimeout)
+	}
+	if server.WriteTimeout != 0 {
+		t.Errorf("WriteTimeout = %v, want 0 (unset)", server.WriteTimeout)
 	}
 }

@@ -28,6 +28,13 @@ import (
 
 const sessionCookieName = "goswitch_sid"
 
+// Server timeouts: ReadHeaderTimeout stops slow-header (Slowloris) clients from holding
+// connections open; IdleTimeout reclaims idle keep-alive connections.
+const (
+	readHeaderTimeout = 10 * time.Second
+	idleTimeout       = 2 * time.Minute
+)
+
 // sseKeepAlive is an SSE comment line: clients ignore it, but it keeps idle-connection
 // timeouts in proxies from closing a waiting stream.
 const sseKeepAlive = ": ping\n\n"
@@ -141,6 +148,9 @@ func NewWebApp(configPath string) *WebAppX {
 	logCloser := utils.SetupLogging(&config)
 
 	server := echo.New()
+	// No WriteTimeout: it would cut /wait's long-lived SSE streams.
+	server.Server.ReadHeaderTimeout = readHeaderTimeout
+	server.Server.IdleTimeout = idleTimeout
 	// Echo's default RealIP() trusts X-Forwarded-For unconditionally, which lets any
 	// direct client spoof its way around the per-IP rate limiter below. Only trust it
 	// when explicitly told we're behind a real reverse proxy (Config.TrustProxyHeaders);

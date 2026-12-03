@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -17,19 +18,10 @@ import (
 	webapp "goSwitch/modules/webapp"
 )
 
-// shutdownTimeout bounds how long in-flight requests get to finish once a
-// shutdown signal arrives, before the server is forced closed.
-//
-// This is best-effort for an open /wait SSE connection specifically: webapp.Wait only
-// returns early on its own request context being canceled (the client disconnecting) or
-// on a session becoming available at its SessionWaitCheckIntervalSeconds ticker -- it
-// does not watch this shutdown deadline itself, and Echo's graceful Shutdown does not
-// cancel in-flight request contexts, only stop accepting new ones and wait for existing
-// ones to finish. So if SessionWaitCheckIntervalSeconds is configured larger than
-// shutdownTimeout, a currently-waiting client can keep its connection open past
-// shutdownTimeout (Shutdown then just returns a logged error while the process exits
-// anyway, which closes the socket at the OS level). Keeping
-// SessionWaitCheckIntervalSeconds well under this value avoids relying on that.
+// shutdownTimeout bounds how long in-flight requests get to finish once a shutdown
+// signal arrives, before the server is forced closed. Open /wait streams don't count
+// against it: every request context derives from the signal context, so they end as
+// soon as the signal arrives.
 const shutdownTimeout = 10 * time.Second
 
 // defaultVersion is shown if the embedded VERSION file is ever empty, so the frontend
@@ -55,9 +47,15 @@ func trimmedVersion() string {
 }
 
 func main() {
+	// Registered before the server starts, so a signal arriving during startup still
+	// triggers the graceful path instead of killing the process outright.
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
 	wx := webapp.NewWebApp("./config.json")
 	wx.Version = version
 	wx.RegisterRoutes()
+	wx.Server.Server.BaseContext = func(net.Listener) context.Context { return ctx }
 
 	// Buffered so the goroutine can always send, whether main() is still waiting on it
 	// (a Start failure) or has already moved on to a normal signal-triggered shutdown.
@@ -70,9 +68,6 @@ func main() {
 		}
 		serveErr <- nil
 	}()
-
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 
 	// Routed through slog (not wx.Server.Logger.Fatal/Error) so both a Start failure
 	// and a Shutdown error land in the same rotating log file operators actually watch,
