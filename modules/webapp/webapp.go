@@ -28,6 +28,10 @@ import (
 
 const sessionCookieName = "goswitch_sid"
 
+// sseKeepAlive is an SSE comment line: clients ignore it, but it keeps idle-connection
+// timeouts in proxies from closing a waiting stream.
+const sseKeepAlive = ": ping\n\n"
+
 // htmx request/response headers (https://htmx.org/reference/#headers).
 const (
 	headerHXRequest = "HX-Request"
@@ -526,8 +530,9 @@ func (wx *WebAppX) Switch(c echo.Context) error {
 }
 
 // Wait serves an SSE stream for a client that couldn't get a session slot. It rechecks
-// at SessionWaitCheckIntervalSeconds and, once a slot frees up for this client's ID,
-// pushes a single "ready" event containing the rendered game fragment, then closes.
+// every waitPollInterval, sending a comment ping each time so proxies and the client
+// see a live stream, and once a slot frees up for this client's ID pushes a single
+// "ready" event containing the rendered game fragment, then closes.
 func (wx *WebAppX) Wait(c echo.Context) error {
 	id, ok := readSessionCookie(c)
 	if !ok {
@@ -543,44 +548,56 @@ func (wx *WebAppX) Wait(c echo.Context) error {
 
 	resp := c.Response()
 	resp.Header().Set(echo.HeaderContentType, "text/event-stream")
-	resp.Header().Set("Cache-Control", "no-cache")
-	resp.Header().Set("Connection", "keep-alive")
+	resp.Header().Set(echo.HeaderCacheControl, "no-cache")
+	resp.Header().Set(echo.HeaderConnection, "keep-alive")
 	resp.WriteHeader(http.StatusOK)
+	// Without a flush the headers sit in the buffer until the first event, so the
+	// client (and any proxy) sees no response at all while it waits.
+	resp.Flush()
 
 	ticker := time.NewTicker(wx.waitPollInterval)
 	defer ticker.Stop()
 
 	ctx := c.Request().Context()
-
 	for {
 		select {
 		case <-ctx.Done():
 			return nil
-
 		case <-ticker.C:
-			sess, ok, _ := wx.Sessions.Claim(id)
-			if !ok {
-				continue
-			}
+		}
 
-			sess.Lock()
-			state := wx.gameState(sess, false)
-			sess.Unlock()
-
-			var buf bytes.Buffer
-			if err := c.Echo().Renderer.Render(&buf, "game", state, c); err != nil {
-				return err
-			}
-
-			if err := writeSSEEvent(resp, "ready", buf.String()); err != nil {
-				slog.Warn(fmt.Sprintf("Wait -- failed writing SSE event (client likely disconnected): %v", err), utils.FuncAttrKey, utils.Caller())
-				return nil
-			}
-			resp.Flush()
-
+		sess, claimed, _ := wx.Sessions.Claim(id)
+		if claimed {
+			wx.sendReady(c, sess)
 			return nil
 		}
+		if _, err := io.WriteString(resp, sseKeepAlive); err != nil {
+			return nil // the client is gone; ctx.Done would follow
+		}
+		resp.Flush()
 	}
+}
+
+// sendReady pushes sess's rendered game as the "ready" event. The stream's headers are
+// already sent, so failures are only logged: an error returned to Echo would make it
+// try to write an error response into the open stream.
+func (wx *WebAppX) sendReady(c echo.Context, sess *session.Session) {
+	sess.Lock()
+	state := wx.gameState(sess, false)
+	sess.Unlock()
+
+	var buf bytes.Buffer
+	if err := c.Echo().Renderer.Render(&buf, "game", state, c); err != nil {
+		slog.Error(fmt.Sprintf("Wait -- rendering the ready event failed: %v", err), utils.FuncAttrKey, utils.Caller())
+		return
+	}
+
+	resp := c.Response()
+	if err := writeSSEEvent(resp, "ready", buf.String()); err != nil {
+		slog.Warn(fmt.Sprintf("Wait -- failed writing SSE event (client likely disconnected): %v", err), utils.FuncAttrKey, utils.Caller())
+		return
+	}
+	resp.Flush()
 }
 
 func writeSSEEvent(w io.Writer, event, data string) error {

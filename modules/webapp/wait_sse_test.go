@@ -1,11 +1,19 @@
 package webapp
 
 import (
+	"bufio"
 	"context"
+	"errors"
+	"io"
 	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/labstack/echo/v4"
+
+	session "goSwitch/modules/session"
 	utils "goSwitch/modules/utils"
 )
 
@@ -14,10 +22,7 @@ const waitWatchdog = 5 * time.Second
 
 func TestCapacityAndSSEWait(t *testing.T) {
 	app := newTestApp(t, oneSlot)
-	app.fillOnlySlot(t)
-
-	clientB := newClient(t)
-	mustContain(t, "client B", app.joinGame(t, clientB).body, waitingMarker)
+	clientB := app.newWaitingClient(t)
 
 	app.clock.Advance(pastIdle) // the slot holder goes idle, so B's next poll can claim it
 
@@ -38,32 +43,95 @@ func TestWaitWithoutCookieIsBadRequest(t *testing.T) {
 	}
 }
 
+// waitStream is an open /wait response.
+type waitStream struct {
+	header http.Header
+	body   *bufio.Reader
+	// disconnect drops the connection, like a browser tab closing.
+	disconnect context.CancelFunc
+}
+
+// openWait opens client's /wait stream and returns as soon as its headers arrive; the
+// stream stays open until disconnect or the end of the test.
+func (a *testApp) openWait(t *testing.T, client *http.Client) waitStream {
+	t.Helper()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, a.srv.URL+"/wait", nil)
+	if err != nil {
+		t.Fatalf("failed to build the /wait request: %v", err)
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		cancel()
+		t.Fatalf("GET /wait failed: %v", err)
+	}
+	t.Cleanup(func() {
+		cancel()
+		_ = resp.Body.Close()
+	})
+
+	return waitStream{header: resp.Header, body: bufio.NewReader(resp.Body), disconnect: cancel}
+}
+
+// newWaitingClient fills the only slot and returns a second client parked in the
+// waiting room, ready to open /wait.
+func (a *testApp) newWaitingClient(t *testing.T) *http.Client {
+	t.Helper()
+
+	a.fillOnlySlot(t)
+	client := newClient(t)
+	mustContain(t, "waiting client", a.joinGame(t, client).body, waitingMarker)
+	return client
+}
+
+// TestWaitStreamsHeadersAndPings is a regression test: Wait used to send nothing --
+// not even its headers -- until a slot freed up, so the client and any proxy saw a
+// silent connection. Headers must arrive at once and each recheck must send a ping.
+func TestWaitStreamsHeadersAndPings(t *testing.T) {
+	app := newTestApp(t, oneSlot)
+	client := app.newWaitingClient(t)
+
+	stream := app.openWait(t, client)
+
+	if got := stream.header.Get(echo.HeaderContentType); got != "text/event-stream" {
+		t.Fatalf("Content-Type = %q, want text/event-stream", got)
+	}
+	line, err := stream.body.ReadString('\n')
+	if err != nil {
+		t.Fatalf("reading the /wait stream failed: %v", err)
+	}
+	if line != ": ping\n" {
+		t.Fatalf("first stream line = %q, want the \": ping\" keep-alive comment", line)
+	}
+}
+
 // TestWaitReturnsOnClientDisconnect is a regression test for a goroutine/connection
 // leak: Wait must return once its client goes away, releasing its waiting slot.
 func TestWaitReturnsOnClientDisconnect(t *testing.T) {
 	app := newTestApp(t, oneSlot)
-	app.fillOnlySlot(t)
+	client := app.newWaitingClient(t)
 
-	clientB := newClient(t)
-	app.joinGame(t, clientB)
+	stream := app.openWait(t, client)
+	if got := app.wx.waitingConns.Load(); got != 1 {
+		t.Fatalf("waiting connections with one stream open = %d, want 1", got)
+	}
+	stream.disconnect()
 
-	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
-	defer cancel()
-
-	req := newRequest(t, http.MethodGet, app.srv.URL+"/wait", nil).WithContext(ctx)
-	done := make(chan struct{})
+	// Close waits for every in-flight handler, so it returns only once Wait has.
+	closed := make(chan struct{})
 	go func() {
-		defer close(done)
-		resp, err := clientB.Do(req)
-		if err == nil {
-			_ = resp.Body.Close()
-		}
+		app.srv.Close()
+		close(closed)
 	}()
-
 	select {
-	case <-done:
+	case <-closed:
 	case <-time.After(waitWatchdog):
-		t.Fatal("GET /wait did not return after the client disconnected")
+		t.Fatal("Wait did not return after its client disconnected")
+	}
+
+	if got := app.wx.waitingConns.Load(); got != 0 {
+		t.Fatalf("waiting connections after the client left = %d, want 0", got)
 	}
 }
 
@@ -77,26 +145,48 @@ func TestWaitConnectionCapIsEnforced(t *testing.T) {
 	})
 	app.fillOnlySlot(t)
 
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-
 	for range maxWaiting {
 		client := newClient(t)
 		app.joinGame(t, client)
-		req := newRequest(t, http.MethodGet, app.srv.URL+"/wait", nil).WithContext(ctx)
-		go func() {
-			resp, err := client.Do(req)
-			if err == nil {
-				_ = resp.Body.Close()
-			}
-		}()
+		app.openWait(t, client)
 	}
-
-	time.Sleep(300 * time.Millisecond) // let both background /wait streams start
 
 	clientC := newClient(t)
 	app.joinGame(t, clientC)
 	if res := app.get(t, clientC, "/wait"); res.status != http.StatusServiceUnavailable {
 		t.Fatalf("a /wait stream beyond MaxWaitingConnections=2 = %d, want 503", res.status)
+	}
+}
+
+// failingRenderer is an echo.Renderer whose every render fails.
+type failingRenderer struct{}
+
+// errRenderFailed is what failingRenderer returns.
+var errRenderFailed = errors.New("render failed")
+
+func (failingRenderer) Render(io.Writer, string, any, echo.Context) error {
+	return errRenderFailed
+}
+
+// TestWaitRenderErrorIsSwallowed is a regression test: a render error after the SSE
+// headers were sent used to be returned to Echo, whose error handler cannot answer on
+// a stream that is already open. Wait must log it and return nil.
+func TestWaitRenderErrorIsSwallowed(t *testing.T) {
+	app := newTestApp(t, nil)
+	app.wx.Server.Renderer = failingRenderer{}
+
+	id, err := session.NewID()
+	if err != nil {
+		t.Fatalf("NewID() failed: %v", err)
+	}
+	req := httptest.NewRequest(http.MethodGet, "/wait", nil)
+	req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: id}) //nolint:gosec // a request cookie: Secure/HttpOnly/SameSite only exist on responses
+	rec := httptest.NewRecorder()
+
+	if err := app.wx.Wait(app.wx.Server.NewContext(req, rec)); err != nil {
+		t.Fatalf("Wait() with a failing renderer = %v, want nil", err)
+	}
+	if strings.Contains(rec.Body.String(), readyEvent) {
+		t.Fatalf("Wait() sent a ready event despite the render failure: %q", rec.Body.String())
 	}
 }
