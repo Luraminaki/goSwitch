@@ -17,7 +17,7 @@ func TestRealTemplatesRender(t *testing.T) {
 
 	game := base
 	game.Config = configView{Dim: 2, Cheat: true, ToggleSequence: []bool{true, false, true}, AvailableToggleSequence: grid.SupportedPatterns}
-	game.Board = [][]int{{1, 1}, {1, 1}}
+	game.Board = boardView([][]int{{1, 1}, {1, 1}})
 	game.Solution = []int{0, 3}
 	game.Moves = []int{0}
 	game.Win = true

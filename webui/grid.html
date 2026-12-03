@@ -4,13 +4,13 @@
 
   <div class="grid-game">  
     <div>
-        {{ range $i, $row := .Board }}
+        {{ range .Board }}
           <div>
-              {{ range $j, $cell := $row }}
-                <button class="grid-square" data-state="{{ $cell }}"
-                        aria-label="Row {{ $i }}, column {{ $j }}, {{ if eq $cell 1 }}on{{ else }}off{{ end }}"
-                        hx-post="/switch?row={{ $i }}&amp;col={{ $j }}"
-                        hx-target="#goSwitch">{{ $cell }}
+              {{ range . }}
+                <button class="grid-square" data-state="{{ .State }}"
+                        aria-label="{{ .Label }}"
+                        hx-post="/switch?{{ .Query }}"
+                        hx-target="#goSwitch">{{ .State }}
                 </button>
               {{ end }}
           </div>

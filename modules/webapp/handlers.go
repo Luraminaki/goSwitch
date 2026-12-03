@@ -62,7 +62,7 @@ type pageState struct {
 	Version      string
 
 	Config   configView
-	Board    [][]int
+	Board    [][]squareView
 	Solution []int
 	Moves    []int
 	Win      bool
@@ -106,7 +106,7 @@ func (wx *WebAppX) gameState(sess *session.Session, expired bool, resp pageRespo
 		ToggleSequence:          sess.ToggleSequence,
 		AvailableToggleSequence: wx.Config.AvailableToggleSequence,
 	}
-	state.Board = sess.Game.GetGrid()
+	state.Board = boardView(sess.Game.GetGrid())
 	state.Solution = sess.Game.GetPossibleSolution()
 	state.Moves = sess.Game.GetPreviousMoves()
 	state.Win = sess.Game.CheckWin()

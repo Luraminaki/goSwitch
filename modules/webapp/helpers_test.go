@@ -93,7 +93,7 @@ func validTestConfig(dir string) config.Config {
 
 // writeTestConfig writes validTestConfig, adjusted by override when non-nil, to a temp
 // config.json and returns its path.
-func writeTestConfig(t *testing.T, override func(*config.Config)) string {
+func writeTestConfig(t testing.TB, override func(*config.Config)) string {
 	t.Helper()
 
 	dir := t.TempDir()
@@ -117,7 +117,7 @@ func writeTestConfig(t *testing.T, override func(*config.Config)) string {
 
 // newTestApp starts a server built exactly like main's, with a fake session clock and
 // a fast /wait poll interval.
-func newTestApp(t *testing.T, override func(*config.Config)) *testApp {
+func newTestApp(t testing.TB, override func(*config.Config)) *testApp {
 	t.Helper()
 
 	configPath := writeTestConfig(t, override)
