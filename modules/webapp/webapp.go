@@ -34,15 +34,6 @@ const (
 // indicator styles are turned off in webui/index.html's htmx-config meta tag.
 const contentSecurityPolicy = "default-src 'self'; base-uri 'none'; object-src 'none'; form-action 'self'; frame-ancestors 'none'"
 
-// staticFiles are the files of webui.FS served as is, each at "/" + its path.
-var staticFiles = []string{
-	"favicon.ico",
-	"assets/style.css",
-	"assets/help.css",
-	"assets/htmx.min.js",
-	"assets/sse.min.js",
-}
-
 // securityHeaders are sent on every response.
 var securityHeaders = middleware.SecureConfig{
 	ContentTypeNosniff:    "nosniff",
@@ -103,9 +94,13 @@ func New(configPath string) (*App, error) {
 	if err != nil {
 		return nil, fmt.Errorf("loading the config: %w", err)
 	}
-	renderer, err := template.New(webui.FS, "*.html")
+	renderer, err := template.New(webui.FS, "*"+templateExt)
 	if err != nil {
 		return nil, fmt.Errorf("loading the page templates: %w", err)
+	}
+	assets, err := loadStaticAssets(webui.FS)
+	if err != nil {
+		return nil, fmt.Errorf("loading the static files: %w", err)
 	}
 
 	// Last: from here on nothing fails, so the log file handle never leaks.
@@ -117,7 +112,7 @@ func New(configPath string) (*App, error) {
 	return &App{
 		Config:    &cfg,
 		Sessions:  session.NewManager(&cfg, time.Now),
-		Server:    newServer(&cfg, renderer),
+		Server:    newServer(&cfg, renderer, assets),
 		LogCloser: logCloser,
 
 		sessionTTL:       sessionTTL,
@@ -128,7 +123,7 @@ func New(configPath string) (*App, error) {
 }
 
 // newServer builds the Echo server: timeouts, middleware, static files and renderer.
-func newServer(cfg *config.Config, renderer echo.Renderer) *echo.Echo {
+func newServer(cfg *config.Config, renderer echo.Renderer, assets []staticAsset) *echo.Echo {
 	server := echo.New()
 	// No WriteTimeout: it would cut /wait's long-lived SSE streams.
 	server.Server.ReadHeaderTimeout = readHeaderTimeout
@@ -155,8 +150,8 @@ func newServer(cfg *config.Config, renderer echo.Renderer) *echo.Echo {
 			Burst: cfg.RateLimitBurst,
 		},
 	)))
-	for _, file := range staticFiles {
-		server.FileFS("/"+file, file, webui.FS)
+	for _, asset := range assets {
+		server.GET("/"+asset.name, asset.serve)
 	}
 	server.Renderer = renderer
 

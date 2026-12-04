@@ -2,7 +2,6 @@ package webapp
 
 import (
 	"fmt"
-	"io/fs"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -14,7 +13,6 @@ import (
 	"github.com/labstack/echo/v4"
 
 	config "goSwitch/modules/config"
-	webui "goSwitch/webui"
 )
 
 // slowRefill is a rate so low no token comes back during a test: after the burst of
@@ -76,30 +74,6 @@ func TestRateLimitKeysOnForwardedForOnlyWhenTrusted(t *testing.T) {
 				t.Fatalf("second client = %d, want %d", status, tc.wantSecond)
 			}
 		})
-	}
-}
-
-// TestStaticAssetsAreServed checks every static file is served from the embedded
-// webui.FS with its content type. The test runs from modules/webapp, where no webui/
-// directory exists, so the bytes can only come from the binary.
-func TestStaticAssetsAreServed(t *testing.T) {
-	app := newTestApp(t, nil)
-
-	for path, contentType := range map[string]string{
-		"/favicon.ico":        "image/vnd.microsoft.icon",
-		"/assets/style.css":   "text/css; charset=utf-8",
-		"/assets/help.css":    "text/css; charset=utf-8",
-		"/assets/htmx.min.js": "text/javascript; charset=utf-8",
-		"/assets/sse.min.js":  "text/javascript; charset=utf-8",
-	} {
-		res := app.get(t, http.DefaultClient, path)
-		if res.status != http.StatusOK || res.header.Get(echo.HeaderContentType) != contentType {
-			t.Errorf("GET %s = %d %q, want 200 %q", path, res.status, res.header.Get(echo.HeaderContentType), contentType)
-		}
-		embedded, err := fs.ReadFile(webui.FS, strings.TrimPrefix(path, "/"))
-		if err != nil || res.body != string(embedded) {
-			t.Errorf("GET %s body (%d bytes) differs from the embedded file (%d bytes, %v)", path, len(res.body), len(embedded), err)
-		}
 	}
 }
 

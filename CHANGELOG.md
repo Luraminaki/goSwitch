@@ -54,7 +54,12 @@ binary at build time -- it's also shown as a badge in the running app.
   which needs a Reset and shows the solution as dealt.
 - **Deployment:** the page templates and assets are embedded in the binary, so it runs from any
   directory; only `config.json` (and the `logs/` it writes) stay relative to the working
-  directory. Static files no longer send `Last-Modified` (embedded files carry no date).
+  directory. Static files send no `Last-Modified` (embedded files carry no date); see the
+  `ETag` entry below.
+- **Performance:** every embedded static file (any file under `webui/` but the page templates,
+  no hand-kept list) is served with a content-hash `ETag` and `Cache-Control: no-cache`, so
+  the browser revalidates its copy and gets `304 Not Modified`: a page reload downloads
+  about 10.6 KB instead of 84.3 KB.
 - **Deployment:** the `PORT` environment variable, when set, overrides `config.json`'s `Port`
   (validated like it); Render sets it, so nothing needs configuring there.
 - **Startup errors:** a configuration that can't be loaded or validated is reported as

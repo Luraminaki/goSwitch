@@ -131,7 +131,7 @@ the same file works correctly for both local dev and production.
 | `POST` | `/revert`             | Undo the last move in the history                                                |
 | `GET`  | `/wait`               | Server-Sent Events stream for a waiting client: `: ping` comments, then one `ready` event carrying the game |
 | `GET`  | `/healthz`            | `200 ok`, for uptime checks; touches no session and sets no cookie               |
-| `GET`  | `/assets/*`, `/favicon.ico` | Stylesheets (`style.css`, `help.css`), vendored htmx and its SSE extension, icon (embedded in the binary) |
+| `GET`  | `/assets/*`, `/favicon.ico` | Stylesheets (`style.css`, `help.css`), vendored htmx and its SSE extension, icon: every non-template file of `webui/`, embedded in the binary. Each carries a content-hash `ETag` and `Cache-Control: no-cache`, so a browser revalidates and gets `304`; unknown paths get `404` |
 
 Requests sent by htmx (`HX-Request: true`) get the game fragment rather than the whole page,
 or `HX-Refresh: true` when they have to wait, so the browser reloads into the waiting room.
@@ -222,7 +222,7 @@ The code is laid out as:
 | `modules/grid`            | The puzzle board: dealing, switching, win check, supported patterns and sizes  |
 | `modules/session`         | Per-client sessions: capacity, TTL and idle eviction, session IDs              |
 | `modules/template`        | `html/template` behind Echo's renderer interface                               |
-| `modules/webapp`          | Routes, middleware, request parsing, handlers, session cookie, `/wait` stream  |
+| `modules/webapp`          | Routes, middleware, request parsing, handlers, session cookie, `/wait` stream, static files |
 | `modules/internal/fakeclock` | A manually advanced clock for the tests                                     |
 | `webui`                   | Page templates and static assets, embedded into the binary (`webui.FS`)        |
 
