@@ -9,6 +9,9 @@ binary at build time -- it's also shown as a badge in the running app.
 
 ## Unreleased
 
+- **Waiting room:** a wait longer than the session lifetime no longer loses the cookie (the
+  first click after joining said "Session cookie missing"): each `/wait` stream re-issues the
+  cookie and ends after half the lifetime, and the browser reconnects at once.
 - **Security:** 24 known vulnerabilities reachable from goSwitch's code (`govulncheck`),
   fixed by updating the Go toolchain to go1.26.11 (`net/http`, `crypto/tls`, `crypto/x509`,
   `html/template`, `net/textproto`, `encoding/asn1`), Echo to v4.16.5 and `golang.org/x/net`

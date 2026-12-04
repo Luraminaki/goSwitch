@@ -191,3 +191,49 @@ func TestWaitRenderErrorIsSwallowed(t *testing.T) {
 		t.Fatalf("Wait() sent a ready event despite the render failure: %q", rec.Body.String())
 	}
 }
+
+// TestWaitStreamReissuesTheCookie is a regression test: a waiting client's cookie was
+// set once, by the waiting page, so a wait longer than the TTL lost it and the first
+// click after joining found no cookie. Each /wait stream now re-issues it.
+func TestWaitStreamReissuesTheCookie(t *testing.T) {
+	app := newTestApp(t, oneSlot)
+	client := app.newWaitingClient(t)
+
+	stream := app.openWait(t, client)
+
+	cookies := (&http.Response{Header: stream.header}).Cookies()
+	if len(cookies) != 1 || cookies[0].Name != sessionCookieName {
+		t.Fatalf("/wait Set-Cookie = %v, want one session cookie", cookies)
+	}
+	if cookies[0].MaxAge != 1800 {
+		t.Fatalf("/wait cookie MaxAge = %d, want 1800 (the full TTL)", cookies[0].MaxAge)
+	}
+}
+
+// waitStreamTicks is how many rechecks a test's /wait stream lasts before Wait ends it.
+const waitStreamTicks = 3
+
+// TestWaitStreamEndsAfterItsLimit is a regression test: a /wait stream lasted until a
+// slot freed up, so its cookie could expire mid-wait. It must end after waitStreamLimit,
+// letting the browser reconnect for a fresh cookie.
+func TestWaitStreamEndsAfterItsLimit(t *testing.T) {
+	app := newTestApp(t, oneSlot)
+	app.wx.waitStreamLimit = waitStreamTicks * testWaitPollInterval
+	client := app.newWaitingClient(t)
+
+	stream := app.openWait(t, client)
+
+	ended := make(chan string)
+	go func() {
+		rest, _ := io.ReadAll(stream.body)
+		ended <- string(rest)
+	}()
+	select {
+	case rest := <-ended:
+		if got := strings.Count(rest, ": ping\n"); got != 3 {
+			t.Fatalf("pings before the stream ended = %d, want 3", got)
+		}
+	case <-time.After(waitWatchdog):
+		t.Fatal("the /wait stream did not end after its limit")
+	}
+}

@@ -24,7 +24,9 @@ const sseKeepAlive = ": ping\n\n"
 // Wait serves an SSE stream for a client that couldn't get a session slot. It rechecks
 // every waitPollInterval, sending a comment ping each time so proxies and the client
 // see a live stream, and once a slot frees up for this client's ID pushes a single
-// "ready" event containing the rendered game fragment, then closes.
+// "ready" event containing the rendered game fragment, then closes. The stream also
+// closes after waitStreamLimit; the reconnecting client gets a fresh cookie, which an
+// event, sent after the headers, could not set.
 func (wx *App) Wait(c echo.Context) error {
 	id, ok := readSessionCookie(c)
 	if !ok {
@@ -38,6 +40,7 @@ func (wx *App) Wait(c echo.Context) error {
 	}
 	defer wx.waitingConns.Add(-1)
 
+	wx.setSessionCookie(c, id, wx.Config.SessionTTLSeconds)
 	resp := c.Response()
 	resp.Header().Set(echo.HeaderContentType, "text/event-stream")
 	resp.Header().Set(echo.HeaderCacheControl, "no-cache")
@@ -51,7 +54,7 @@ func (wx *App) Wait(c echo.Context) error {
 	defer ticker.Stop()
 
 	ctx := c.Request().Context()
-	for {
+	for waited := time.Duration(0); waited < wx.waitStreamLimit; waited += wx.waitPollInterval {
 		select {
 		case <-ctx.Done():
 			return nil
@@ -68,6 +71,7 @@ func (wx *App) Wait(c echo.Context) error {
 		}
 		resp.Flush()
 	}
+	return nil
 }
 
 // sendReady pushes sess's rendered game as the "ready" event. The stream's headers are

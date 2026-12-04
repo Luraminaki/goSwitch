@@ -76,6 +76,11 @@ type App struct {
 	// waitPollInterval is how often Wait rechecks for a free slot: the config's
 	// SessionWaitCheckIntervalSeconds in production, shortened by tests.
 	waitPollInterval time.Duration
+
+	// waitStreamLimit is how long one /wait stream lasts before Wait ends it: half the
+	// session TTL. The browser's EventSource reconnects at once, and each new stream
+	// re-issues the cookie, so a wait longer than the TTL never outlives the cookie.
+	waitStreamLimit time.Duration
 }
 
 // New loads the configuration at configPath and the page templates, sets up
@@ -107,6 +112,7 @@ func New(configPath string) (*App, error) {
 		LogCloser: logCloser,
 
 		waitPollInterval: time.Duration(cfg.SessionWaitCheckIntervalSeconds) * time.Second,
+		waitStreamLimit:  time.Duration(cfg.SessionTTLSeconds) * time.Second / 2,
 	}, nil
 }
 
