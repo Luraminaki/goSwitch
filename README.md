@@ -129,7 +129,7 @@ the same file works correctly for both local dev and production.
 | `POST` | `/switch?row=R&col=C` | Switch the square at row `R`, column `C`                                         |
 | `POST` | `/reset`              | Deal a new board; form fields `dim`, `neighborhood` (repeatable), `cheat` (`1` to enable) |
 | `POST` | `/revert`             | Undo the last move in the history                                                |
-| `GET`  | `/wait`               | Server-Sent Events stream for a waiting client: `: ping` comments, then one `ready` event carrying the game |
+| `GET`  | `/wait`               | Server-Sent Events stream for a waiting client: re-issues the session cookie, sends `retry: 1000`, then `: ping` comments, then one `ready` event carrying the game. It ends after half of `SessionTTLSeconds`, and the browser reconnects after about a second; `400` without a session cookie |
 | `GET`  | `/healthz`            | `200 ok`, for uptime checks; touches no session and sets no cookie               |
 | `GET`  | `/assets/*`, `/favicon.ico` | Stylesheets (`style.css`, `help.css`), vendored htmx and its SSE extension, icon: every non-template file of `webui/`, embedded in the binary. Each carries a content-hash `ETag` and `Cache-Control: no-cache`, so a browser revalidates and gets `304`; unknown paths get `404` |
 

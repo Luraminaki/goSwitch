@@ -21,12 +21,17 @@ import (
 // timeouts in proxies from closing a waiting stream.
 const sseKeepAlive = ": ping\n\n"
 
+// sseReconnectDelay is how long the browser waits before reopening a /wait stream that
+// ended at its limit, sent as the stream's retry field: EventSource's own default is 3
+// to 5 s, dead time for a player whose slot may already be free.
+const sseReconnectDelay = time.Second
+
 // Wait serves an SSE stream for a client that couldn't get a session slot. It rechecks
 // every waitPollInterval, sending a comment ping each time so proxies and the client
 // see a live stream, and once a slot frees up for this client's ID pushes a single
 // "ready" event containing the rendered game fragment, then closes. The stream also
-// closes after waitStreamLimit; the reconnecting client gets a fresh cookie, which an
-// event, sent after the headers, could not set.
+// closes after waitStreamLimit; the browser reconnects after sseReconnectDelay and gets a
+// fresh cookie, which an event, sent after the headers, could not set.
 func (wx *App) Wait(c echo.Context) error {
 	id, ok := readSessionCookie(c)
 	if !ok {
@@ -46,6 +51,9 @@ func (wx *App) Wait(c echo.Context) error {
 	resp.Header().Set(echo.HeaderCacheControl, "no-cache")
 	resp.Header().Set(echo.HeaderConnection, "keep-alive")
 	resp.WriteHeader(http.StatusOK)
+	if _, err := fmt.Fprintf(resp, "retry: %d\n\n", sseReconnectDelay.Milliseconds()); err != nil {
+		return nil // the client is gone; nothing more can be sent
+	}
 	// Without a flush the headers sit in the buffer until the first event, so the
 	// client (and any proxy) sees no response at all while it waits.
 	resp.Flush()

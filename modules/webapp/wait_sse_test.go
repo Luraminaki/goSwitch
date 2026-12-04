@@ -90,7 +90,9 @@ func (a *testApp) newWaitingClient(t *testing.T) *http.Client {
 
 // TestWaitStreamsHeadersAndPings is a regression test: Wait used to send nothing --
 // not even its headers -- until a slot freed up, so the client and any proxy saw a
-// silent connection. Headers must arrive at once and each recheck must send a ping.
+// silent connection. Headers must arrive at once, then the retry field (a regression
+// test too: without it the browser waited its default 3 to 5 s to reconnect after a
+// stream's limit), and each recheck must send a ping.
 func TestWaitStreamsHeadersAndPings(t *testing.T) {
 	app := newTestApp(t, oneSlot)
 	client := app.newWaitingClient(t)
@@ -100,12 +102,14 @@ func TestWaitStreamsHeadersAndPings(t *testing.T) {
 	if got := stream.header.Get(echo.HeaderContentType); got != "text/event-stream" {
 		t.Fatalf("Content-Type = %q, want text/event-stream", got)
 	}
-	line, err := stream.body.ReadString('\n')
-	if err != nil {
-		t.Fatalf("reading the /wait stream failed: %v", err)
-	}
-	if line != ": ping\n" {
-		t.Fatalf("first stream line = %q, want the \": ping\" keep-alive comment", line)
+	for _, want := range []string{"retry: 1000\n", "\n", ": ping\n"} {
+		line, err := stream.body.ReadString('\n')
+		if err != nil {
+			t.Fatalf("reading the /wait stream failed: %v", err)
+		}
+		if line != want {
+			t.Fatalf("stream line = %q, want %q", line, want)
+		}
 	}
 }
 

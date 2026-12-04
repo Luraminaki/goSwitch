@@ -11,7 +11,9 @@ binary at build time -- it's also shown as a badge in the running app.
 
 - **Waiting room:** a wait longer than the session lifetime no longer loses the cookie (the
   first click after joining said "Session cookie missing"): each `/wait` stream re-issues the
-  cookie and ends after half the lifetime, and the browser reconnects at once.
+  cookie and ends after half the lifetime, and the browser reconnects.
+- **Waiting room:** `/wait` opens with an SSE `retry: 1000` field, so the browser reconnects
+  one second after a stream ends at its limit instead of its default 3 to 5 seconds.
 - **Sessions:** the session cookie now outlives its session by `SessionIdleTimeoutSeconds`.
   It used to expire together with the session, so a browser dropped it and the next click
   showed "Session Cookie Missing" instead of the notice that the previous session expired.

@@ -77,8 +77,9 @@ type App struct {
 	cookieGrace time.Duration
 
 	// waitStreamLimit is how long one /wait stream lasts before Wait ends it: half the
-	// session TTL. The browser's EventSource reconnects at once, and each new stream
-	// re-issues the cookie, so a wait longer than the TTL never outlives the cookie.
+	// session TTL. The browser's EventSource reconnects after sseReconnectDelay, and each
+	// new stream re-issues the cookie, so a wait longer than the TTL never outlives the
+	// cookie.
 	waitStreamLimit time.Duration
 }
 
