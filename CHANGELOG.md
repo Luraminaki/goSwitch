@@ -9,6 +9,8 @@ binary at build time -- it's also shown as a badge in the running app.
 
 ## Unreleased
 
+- **Rate limit:** static assets and the favicon no longer count towards a client's rate limit:
+  a page load fetches them all at once, so a quick reload could exhaust the burst and get `429`.
 - **Logging:** the function name in each line comes from the program counter `log/slog`
   records, instead of a `Caller()` lookup every call site ran even below `LogLevel`: a call
   below the level went from about 190 ns and 3 allocations to 3 ns and none, a logged line

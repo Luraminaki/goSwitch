@@ -13,6 +13,7 @@ import (
 	"github.com/labstack/echo/v4"
 
 	config "goSwitch/modules/config"
+	webui "goSwitch/webui"
 )
 
 // slowRefill is a rate so low no token comes back during a test: after the burst of
@@ -34,6 +35,31 @@ func TestRateLimitBlocksExcessRequests(t *testing.T) {
 	}
 	if status := app.get(t, http.DefaultClient, "/healthz").status; status != http.StatusTooManyRequests {
 		t.Fatalf("second request = %d, want 429", status)
+	}
+}
+
+// TestRateLimitSkipsAssets is a regression test: a page load fetches every asset at
+// once, so counting them let a quick reload exhaust the burst and get 429s. Assets
+// must not count; the game's routes still do.
+func TestRateLimitSkipsAssets(t *testing.T) {
+	app := newTestApp(t, oneRequestBudget)
+	assets, err := loadStaticAssets(webui.FS)
+	if err != nil {
+		t.Fatalf("loadStaticAssets() = %v, want nil", err)
+	}
+
+	for _, asset := range assets {
+		for range 2 {
+			if status := app.get(t, http.DefaultClient, "/"+asset.name).status; status != http.StatusOK {
+				t.Fatalf("GET /%s past the burst = %d, want 200", asset.name, status)
+			}
+		}
+	}
+	if status := app.get(t, http.DefaultClient, "/healthz").status; status != http.StatusOK {
+		t.Fatalf("first game request after the assets = %d, want 200", status)
+	}
+	if status := app.get(t, http.DefaultClient, "/healthz").status; status != http.StatusTooManyRequests {
+		t.Fatalf("second game request = %d, want 429", status)
 	}
 }
 

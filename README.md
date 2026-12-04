@@ -142,7 +142,7 @@ Cookie Missing") instead of the board.
 Every response carries `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
 `Referrer-Policy: same-origin` and a same-origin-only `Content-Security-Policy`. `POST`s a
 browser marks as cross-site (`Sec-Fetch-Site`, or an `Origin` that isn't the site's own) are
-refused with `403`; bodies over 1 MB get `413`; a client IP over its rate limit gets `429`.
+refused with `403`; bodies over 1 MB get `413`; a client IP over its rate limit gets `429` (the static assets and the favicon don't count towards it: a page load fetches them all at once).
 
 ## SESSIONS
 

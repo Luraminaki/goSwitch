@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/labstack/echo/v4"
+	"github.com/labstack/echo/v4/middleware"
 )
 
 // templateExt marks the embedded page templates, which are rendered, never served as is.
@@ -68,4 +69,16 @@ func (a staticAsset) serve(c echo.Context) error {
 	header.Set(headerETag, a.etag)
 	http.ServeContent(c.Response(), c.Request(), a.name, time.Time{}, bytes.NewReader(a.content))
 	return nil
+}
+
+// isAssetRequest returns a middleware skipper matching GET requests for one of assets.
+func isAssetRequest(assets []staticAsset) middleware.Skipper {
+	paths := make(map[string]bool, len(assets))
+	for _, asset := range assets {
+		paths["/"+asset.name] = true
+	}
+	return func(c echo.Context) bool {
+		req := c.Request()
+		return req.Method == http.MethodGet && paths[req.URL.Path]
+	}
 }

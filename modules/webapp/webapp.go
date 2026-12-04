@@ -141,12 +141,15 @@ func newServer(cfg *config.Config, renderer echo.Renderer, assets []staticAsset)
 	// The game reads a handful of short fields; 1M is ample while bounding how much
 	// body a client can make the server parse.
 	server.Use(middleware.BodyLimit("1M"))
-	server.Use(middleware.RateLimiter(middleware.NewRateLimiterMemoryStoreWithConfig(
-		middleware.RateLimiterMemoryStoreConfig{
+	server.Use(middleware.RateLimiterWithConfig(middleware.RateLimiterConfig{
+		// A page load fetches every asset at once; counting them would let a quick
+		// reload exhaust the burst. They are cheap, cached and never touch a session.
+		Skipper: isAssetRequest(assets),
+		Store: middleware.NewRateLimiterMemoryStoreWithConfig(middleware.RateLimiterMemoryStoreConfig{
 			Rate:  rate.Limit(cfg.RateLimitRequestsPerSecond),
 			Burst: cfg.RateLimitBurst,
-		},
-	)))
+		}),
+	}))
 	for _, asset := range assets {
 		server.GET("/"+asset.name, asset.serve)
 	}
