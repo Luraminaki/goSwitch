@@ -36,10 +36,10 @@ func TestParseDim(t *testing.T) {
 		{"highest", url.Values{fieldDim: {"5"}}, 5, ""},
 		{"missing key", url.Values{}, 0, "'dim' key missing"},
 		{"key without value", url.Values{fieldDim: {}}, 0, "'dim' key missing"},
-		{"not a number", url.Values{fieldDim: {"abc"}}, 0, `strconv.Atoi: parsing "abc": invalid syntax`},
+		{"not a number", url.Values{fieldDim: {"abc"}}, 0, `'dim' must be an integer, got "abc"`},
 		{"below range", url.Values{fieldDim: {"1"}}, 0, "dim ∈ [2, 5]"},
 		{"above range", url.Values{fieldDim: {"6"}}, 0, "dim ∈ [2, 5]"},
-		{"overflow", url.Values{fieldDim: {overflowInt}}, 0, `strconv.Atoi: parsing "99999999999999999999": value out of range`},
+		{"overflow", url.Values{fieldDim: {overflowInt}}, 0, `'dim' is out of range, got "99999999999999999999"`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got, err := parseDim(tc.values)
@@ -63,7 +63,7 @@ func TestParseNeighborhood(t *testing.T) {
 		{"several", url.Values{fieldNeighborhood: {"0", "8"}}, []int{0, 8}, ""},
 		{"missing key", url.Values{}, nil, "'neighborhood' key missing"},
 		{"key without value", url.Values{fieldNeighborhood: {}}, nil, "'neighborhood' key missing"},
-		{"not a number", url.Values{fieldNeighborhood: {"x"}}, nil, `strconv.Atoi: parsing "x": invalid syntax`},
+		{"not a number", url.Values{fieldNeighborhood: {"x"}}, nil, `'neighborhood' must be an integer, got "x"`},
 		{"unsupported", url.Values{fieldNeighborhood: {"99"}}, nil, "'neighborhood' value 99 is not a supported pattern"},
 		{"duplicated", url.Values{fieldNeighborhood: {"4", "4"}}, nil, "'neighborhood' value 4 is duplicated"},
 	} {
@@ -88,7 +88,7 @@ func TestParseCheat(t *testing.T) {
 		{"absent is false", url.Values{}, false, ""},
 		{"1 is true", url.Values{fieldCheat: {"1"}}, true, ""},
 		{"0 is false", url.Values{fieldCheat: {"0"}}, false, ""},
-		{"not a number", url.Values{fieldCheat: {"x"}}, false, `strconv.Atoi: parsing "x": invalid syntax`},
+		{"not a number", url.Values{fieldCheat: {"x"}}, false, `'cheat' must be an integer, got "x"`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got, err := parseCheat(tc.values)
@@ -111,9 +111,9 @@ func TestParseRowCol(t *testing.T) {
 		{"valid", url.Values{fieldRow: {"1"}, fieldCol: {"2"}}, 1, 2, ""},
 		{"no params at all", url.Values{}, 0, 0, "'row' key missing"},
 		{"missing col", url.Values{fieldRow: {"1"}}, 0, 0, "'col' key missing"},
-		{"invalid row", url.Values{fieldRow: {"x"}, fieldCol: {"2"}}, 0, 0, `strconv.Atoi: parsing "x": invalid syntax`},
-		{"invalid col", url.Values{fieldRow: {"1"}, fieldCol: {"x"}}, 0, 0, `strconv.Atoi: parsing "x": invalid syntax`},
-		{"row overflow", url.Values{fieldRow: {overflowInt}, fieldCol: {"2"}}, 0, 0, `strconv.Atoi: parsing "99999999999999999999": value out of range`},
+		{"invalid row", url.Values{fieldRow: {"x"}, fieldCol: {"2"}}, 0, 0, `'row' must be an integer, got "x"`},
+		{"invalid col", url.Values{fieldRow: {"1"}, fieldCol: {"x"}}, 0, 0, `'col' must be an integer, got "x"`},
+		{"row overflow", url.Values{fieldRow: {overflowInt}, fieldCol: {"2"}}, 0, 0, `'row' is out of range, got "99999999999999999999"`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			row, col, err := parseRowCol(tc.values)

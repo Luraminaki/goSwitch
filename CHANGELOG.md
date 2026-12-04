@@ -23,6 +23,9 @@ binary at build time -- it's also shown as a badge in the running app.
   to v0.63.0 (with `x/crypto`, `x/sys` and `x/text` as they require). `go.mod`'s `go` line now
   reads `1.26.0`: the updated modules declare that three-part form, which the bare `1.26`
   ranks below.
+- **Errors:** a game field that isn't a number (`dim`, `neighborhood`, `cheat`, `row`, `col`)
+  is reported by name, e.g. `'row' must be an integer, got "x"`, instead of as Go's
+  `strconv.Atoi: parsing ...` message.
 - **How to Play:** a help dialog that works without JavaScript.
 - **Move History:** switching a square again now takes it off the list instead of adding it
   twice (the two switches cancel out).

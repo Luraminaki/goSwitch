@@ -149,7 +149,7 @@ func TestResetRejectsBadParams(t *testing.T) {
 	}{
 		{"unsupported neighborhood", url.Values{fieldDim: {"4"}, fieldNeighborhood: {"5"}}, "&#39;neighborhood&#39; value 5 is not a supported pattern"},
 		{"missing neighborhood", url.Values{fieldDim: {"4"}}, "&#39;neighborhood&#39; key missing"},
-		{"non-numeric cheat", url.Values{fieldDim: {"4"}, fieldNeighborhood: {"0"}, fieldCheat: {"yes"}}, `parsing &#34;yes&#34;: invalid syntax`},
+		{"non-numeric cheat", url.Values{fieldDim: {"4"}, fieldNeighborhood: {"0"}, fieldCheat: {"yes"}}, `&#39;cheat&#39; must be an integer, got &#34;yes&#34;`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			res := app.post(t, client, "/reset", tc.form)
@@ -157,6 +157,20 @@ func TestResetRejectsBadParams(t *testing.T) {
 			mustContain(t, tc.name, res.body, `id="config-size" value="3"`)
 		})
 	}
+}
+
+// TestSwitchNonIntegerNamesTheField is a regression test: a /switch square that is not
+// a number reached the player as strconv's own error ("strconv.Atoi: parsing ..."),
+// which named neither the field nor the problem in game terms.
+func TestSwitchNonIntegerNamesTheField(t *testing.T) {
+	app := newTestApp(t, nil)
+	client := newClient(t)
+	app.joinGame(t, client)
+
+	res := app.post(t, client, "/switch?row=x&col=0", nil)
+
+	mustContain(t, "POST /switch?row=x", res.body, "&#39;row&#39; must be an integer, got &#34;x&#34;")
+	mustNotContain(t, "POST /switch?row=x", res.body, "strconv")
 }
 
 // boardOf extracts the rendered grid (webui/grid.html) from a page body.

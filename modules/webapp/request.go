@@ -105,7 +105,7 @@ func parseNeighborhood(values url.Values, available []int) ([]int, error) {
 
 	neighborhood := make([]int, 0, len(raw))
 	for _, s := range raw {
-		pattern, err := strconv.Atoi(s)
+		pattern, err := atoiField(fieldNeighborhood, s)
 		if err != nil {
 			return nil, err
 		}
@@ -125,7 +125,7 @@ func parseCheat(values url.Values) (bool, error) {
 	if len(values[fieldCheat]) == 0 {
 		return false, nil
 	}
-	cheat, err := strconv.Atoi(values[fieldCheat][0])
+	cheat, err := atoiField(fieldCheat, values[fieldCheat][0])
 	if err != nil {
 		return false, err
 	}
@@ -150,7 +150,20 @@ func parseIntField(values url.Values, key string) (int, error) {
 	if len(raw) == 0 {
 		return 0, missingField(key)
 	}
-	return strconv.Atoi(raw[0])
+	return atoiField(key, raw[0])
+}
+
+// atoiField converts raw, a value of the field key, to an int. Its error names the field
+// and the value the player sent, rather than strconv's internals.
+func atoiField(key, raw string) (int, error) {
+	n, err := strconv.Atoi(raw)
+	switch {
+	case errors.Is(err, strconv.ErrRange):
+		return 0, fmt.Errorf("'%s' is out of range, got %q", key, raw)
+	case err != nil:
+		return 0, fmt.Errorf("'%s' must be an integer, got %q", key, raw)
+	}
+	return n, nil
 }
 
 // toggleSequence returns, for each pattern of available, whether neighborhood enables
