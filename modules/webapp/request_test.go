@@ -23,6 +23,7 @@ func checkErr(t *testing.T, call string, err error, want string) {
 	}
 }
 
+// TestParseDim checks the board size is read, range-checked and its errors reported.
 func TestParseDim(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
@@ -50,6 +51,7 @@ func TestParseDim(t *testing.T) {
 	}
 }
 
+// TestParseNeighborhood checks the patterns are read and unknown or repeated ones refused.
 func TestParseNeighborhood(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
@@ -75,6 +77,7 @@ func TestParseNeighborhood(t *testing.T) {
 	}
 }
 
+// TestParseCheat checks the optional cheat flag.
 func TestParseCheat(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
@@ -97,6 +100,7 @@ func TestParseCheat(t *testing.T) {
 	}
 }
 
+// TestParseRowCol checks /switch's square is read and its errors reported.
 func TestParseRowCol(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
@@ -138,6 +142,7 @@ func TestParseReset(t *testing.T) {
 	checkErr(t, "parseReset() without a neighborhood", err, "'neighborhood' key missing")
 }
 
+// TestToggleSequence checks each available pattern is marked by whether it is enabled.
 func TestToggleSequence(t *testing.T) {
 	got := toggleSequence([]int{grid.PatternSelf, grid.PatternDiagonal}, grid.SupportedPatterns)
 	if want := []bool{true, false, true}; !slices.Equal(got, want) {

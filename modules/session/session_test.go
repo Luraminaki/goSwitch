@@ -29,6 +29,7 @@ const (
 // testEpoch is the fake clock's start; any fixed instant works, a fixed one keeps runs reproducible.
 var testEpoch = time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC)
 
+// testConfig returns the manager settings these tests use, with maxSessions slots.
 func testConfig(maxSessions int) *config.Config {
 	return &config.Config{
 		Dim:                       testDim,
@@ -48,6 +49,7 @@ func newTestManager(maxSessions int) (*Manager, *fakeclock.Clock) {
 	return NewManager(testConfig(maxSessions), clock.Now), clock
 }
 
+// TestNewIDIsUniqueAndWellFormed checks IDs are 32 hex digits and do not repeat.
 func TestNewIDIsUniqueAndWellFormed(t *testing.T) {
 	const ids = 100 // enough draws to make an accidental duplicate visible
 	seen := make(map[string]bool, ids)
@@ -67,6 +69,8 @@ func TestNewIDIsUniqueAndWellFormed(t *testing.T) {
 	}
 }
 
+// TestClaimCreatesThenTouchesSameSession checks a second claim returns the same session,
+// touched.
 func TestClaimCreatesThenTouchesSameSession(t *testing.T) {
 	m, clock := newTestManager(10)
 
@@ -98,6 +102,8 @@ func TestClaimCreatesThenTouchesSameSession(t *testing.T) {
 	}
 }
 
+// TestClaimNeverReportsExpiredForLiveSession checks touching a live session is never an
+// expiry.
 func TestClaimNeverReportsExpiredForLiveSession(t *testing.T) {
 	m, _ := newTestManager(10)
 
@@ -164,6 +170,7 @@ func TestClaimReportsExpiredForActuallyEvictedSession(t *testing.T) {
 	}
 }
 
+// TestClaimEnforcesMaxSessions checks a full manager refuses a new client.
 func TestClaimEnforcesMaxSessions(t *testing.T) {
 	m, _ := newTestManager(2)
 
@@ -186,6 +193,7 @@ func TestClaimEnforcesMaxSessions(t *testing.T) {
 	}
 }
 
+// TestClaimNeverEvictsWhileUnderCapacity checks expired sessions stay while there is room.
 func TestClaimNeverEvictsWhileUnderCapacity(t *testing.T) {
 	m, clock := newTestManager(2)
 
@@ -202,6 +210,7 @@ func TestClaimNeverEvictsWhileUnderCapacity(t *testing.T) {
 	}
 }
 
+// TestClaimEvictsExpiredOnlyAtCapacity checks a full manager evicts a session past its TTL.
 func TestClaimEvictsExpiredOnlyAtCapacity(t *testing.T) {
 	m, clock := newTestManager(1)
 
@@ -218,6 +227,7 @@ func TestClaimEvictsExpiredOnlyAtCapacity(t *testing.T) {
 	}
 }
 
+// TestClaimEvictsIdleOnlyAtCapacity checks a full manager evicts an idle session.
 func TestClaimEvictsIdleOnlyAtCapacity(t *testing.T) {
 	m, clock := newTestManager(1)
 
@@ -229,6 +239,8 @@ func TestClaimEvictsIdleOnlyAtCapacity(t *testing.T) {
 	}
 }
 
+// TestClaimRefusesWhenFullAndNothingEvictable checks live, active sessions are never
+// evicted to make room.
 func TestClaimRefusesWhenFullAndNothingEvictable(t *testing.T) {
 	m, _ := newTestManager(1)
 
@@ -338,6 +350,7 @@ func TestClaimServesLockedSessionPastTTL(t *testing.T) {
 	}
 }
 
+// TestSessionMaxAgeFloorsAtZero checks a session past its TTL has zero time left.
 func TestSessionMaxAgeFloorsAtZero(t *testing.T) {
 	m, clock := newTestManager(10)
 
@@ -365,6 +378,7 @@ func TestPruneExpiredIDs(t *testing.T) {
 	}
 }
 
+// TestValidID checks NewID's shape is accepted and every other shape refused.
 func TestValidID(t *testing.T) {
 	id := NewID()
 	if !ValidID(id) {

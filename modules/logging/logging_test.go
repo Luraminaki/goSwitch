@@ -31,6 +31,7 @@ func useDefaultHandler(t *testing.T, h slog.Handler) {
 	slog.SetDefault(slog.New(h))
 }
 
+// TestParseLevel checks every accepted level name, in any case, and the rejected ones.
 func TestParseLevel(t *testing.T) {
 	tests := []struct {
 		in      string
@@ -92,6 +93,7 @@ func TestPrettyHandlerFormat(t *testing.T) {
 	}
 }
 
+// TestPrettyHandlerRespectsLevel checks records below the handler's level are dropped.
 func TestPrettyHandlerRespectsLevel(t *testing.T) {
 	var buf bytes.Buffer
 	useDefaultHandler(t, newPrettyHandler(&buf, testLoggerName, slog.LevelWarn))
@@ -160,6 +162,8 @@ func TestPrettyHandlerWithGroupQualifiesKeys(t *testing.T) {
 	}
 }
 
+// TestPrettyHandlerWithEmptyAttrsOrGroupAreNoOps checks nothing to bind returns the same
+// handler.
 func TestPrettyHandlerWithEmptyAttrsOrGroupAreNoOps(t *testing.T) {
 	var buf bytes.Buffer
 	h := newPrettyHandler(&buf, testLoggerName, slog.LevelDebug)

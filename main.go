@@ -1,3 +1,6 @@
+// Command goSwitch serves the switch puzzle game over HTTP: it loads config.json from
+// the working directory, listens on its Port (or $PORT) and shuts down gracefully on
+// SIGINT or SIGTERM.
 package main
 
 import (
@@ -63,7 +66,7 @@ func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	wx, err := webapp.NewWebApp("./config.json")
+	wx, err := webapp.New("./config.json")
 	if err != nil {
 		return err
 	}
@@ -99,7 +102,7 @@ func run() error {
 
 // shutdown stops the server, giving in-flight requests shutdownTimeout to finish, and
 // closes the log file.
-func shutdown(wx *webapp.WebAppX) {
+func shutdown(wx *webapp.App) {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 	defer cancel()
 

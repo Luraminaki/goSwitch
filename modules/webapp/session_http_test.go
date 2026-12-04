@@ -53,6 +53,7 @@ func TestSessionCookieAttributes(t *testing.T) {
 	}
 }
 
+// TestSessionCookieSecureOverTLS checks the cookie is Secure on a TLS connection.
 func TestSessionCookieSecureOverTLS(t *testing.T) {
 	app := newTestApp(t, nil)
 	tlsSrv := httptest.NewTLSServer(app.wx.Server)
@@ -80,6 +81,7 @@ func TestSessionCookieSecureViaForwardedProto(t *testing.T) {
 	}
 }
 
+// TestCapacityRendersWaitingRoom checks a client finding no free slot gets the waiting room.
 func TestCapacityRendersWaitingRoom(t *testing.T) {
 	app := newTestApp(t, oneSlot)
 	clientA := newClient(t)
@@ -126,6 +128,7 @@ func TestSessionExpiryNotice(t *testing.T) {
 	mustContain(t, "returning client A", app.joinGame(t, clientA).body, expiredMarker)
 }
 
+// TestCookieMaxAge checks the remaining lifetime is rounded up and never below 1.
 func TestCookieMaxAge(t *testing.T) {
 	for _, tc := range []struct {
 		remaining time.Duration
@@ -241,6 +244,7 @@ func TestHTMXRequestWithoutCookie(t *testing.T) {
 	mustNotContain(t, "cookieless htmx GET /", res.body, `hx-trigger="load"`)
 }
 
+// TestHealthzTouchesNoSession checks health checks neither claim a slot nor set a cookie.
 func TestHealthzTouchesNoSession(t *testing.T) {
 	app := newTestApp(t, nil)
 

@@ -27,6 +27,7 @@ func oneRequestBudget(c *config.Config) {
 	c.RateLimitBurst = 1
 }
 
+// TestRateLimitBlocksExcessRequests checks a client over its burst gets 429.
 func TestRateLimitBlocksExcessRequests(t *testing.T) {
 	app := newTestApp(t, oneRequestBudget)
 
@@ -135,6 +136,7 @@ func TestServerTimeouts(t *testing.T) {
 	}
 }
 
+// TestSecurityHeaders checks every kind of response carries the security headers.
 func TestSecurityHeaders(t *testing.T) {
 	app := newTestApp(t, nil)
 

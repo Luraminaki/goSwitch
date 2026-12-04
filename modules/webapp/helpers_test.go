@@ -63,7 +63,7 @@ const (
 
 // testApp is a running test server plus the handles tests use to steer it.
 type testApp struct {
-	wx    *WebAppX
+	wx    *App
 	srv   *httptest.Server
 	clock *fakeclock.Clock
 }
@@ -122,9 +122,9 @@ func newTestApp(t testing.TB, override func(*config.Config)) *testApp {
 
 	configPath := writeTestConfig(t, override)
 
-	wx, err := NewWebApp(configPath)
+	wx, err := New(configPath)
 	if err != nil {
-		t.Fatalf("NewWebApp() = %v, want nil", err)
+		t.Fatalf("New() = %v, want nil", err)
 	}
 	wx.Version = testVersion
 	clock := fakeclock.New(testEpoch)

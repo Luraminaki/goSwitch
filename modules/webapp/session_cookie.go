@@ -29,7 +29,7 @@ func readSessionCookie(c echo.Context) (id string, ok bool) {
 }
 
 // setSessionCookie (re)writes the session cookie for id with the given MaxAge.
-func (wx *WebAppX) setSessionCookie(c echo.Context, id string, maxAge int) {
+func (wx *App) setSessionCookie(c echo.Context, id string, maxAge int) {
 	// c.Scheme() trusts X-Forwarded-Proto, which a direct client could forge, so it is
 	// only used behind a trusted proxy; otherwise only TLS in this process counts.
 	secure := c.Request().TLS != nil
@@ -61,7 +61,7 @@ func cookieMaxAge(remaining time.Duration) int {
 // otherwise sess is the client's session. A waiting client's cookie is rewritten too,
 // so its /wait stream later claims the same ID. expired reports that the ID's previous
 // session was evicted, which the page tells the player.
-func (wx *WebAppX) withSession(c echo.Context) (sess *session.Session, expired bool, handled bool, err error) {
+func (wx *App) withSession(c echo.Context) (sess *session.Session, expired bool, handled bool, err error) {
 	id, hasCookie := readSessionCookie(c)
 	if !hasCookie {
 		return nil, false, true, wx.startVisit(c)
@@ -84,7 +84,7 @@ func (wx *WebAppX) withSession(c echo.Context) (sess *session.Session, expired b
 // the cookie, but claims no session slot. The page shell it renders fetches the board
 // with a follow-up request that carries the cookie back; only that request claims a
 // slot, which crawlers, health checks and other cookieless clients never send.
-func (wx *WebAppX) startVisit(c echo.Context) error {
+func (wx *App) startVisit(c echo.Context) error {
 	id := session.NewID()
 	wx.setSessionCookie(c, id, wx.Config.SessionTTLSeconds)
 	state := wx.baseState()

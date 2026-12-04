@@ -214,6 +214,7 @@ func (m *Manager) pastTTL(s *Session, now time.Time) bool {
 	return now.Sub(s.createdAt) >= m.ttl
 }
 
+// evictExpiredLocked evicts every session past its TTL at now. m.mu is held.
 func (m *Manager) evictExpiredLocked(now time.Time) {
 	for id, s := range m.sessions {
 		if m.pastTTL(s, now) {
@@ -222,6 +223,7 @@ func (m *Manager) evictExpiredLocked(now time.Time) {
 	}
 }
 
+// evictIdleLocked evicts every session idle for idleTimeout at now. m.mu is held.
 func (m *Manager) evictIdleLocked(now time.Time) {
 	for id, s := range m.sessions {
 		if now.Sub(s.lastUpdatedAt) >= m.idleTimeout {

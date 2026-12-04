@@ -30,19 +30,13 @@ linters:
       lines: 50
       statements: -1
     revive:
-      # Listing a rule below would otherwise replace revive's default rule set.
+      # Listing a rule below would otherwise replace revive's default rule set, which
+      # includes exported and package-comments: every package and exported name carries
+      # a doc comment. Unexported names and tests are documented too, by convention.
       enable-default-rules: true
       rules:
         - name: file-length-limit
           arguments: [{max: 500, skipComments: false, skipBlankLines: false}]
-  exclusions:
-    rules:
-      # Doc-comment rules are off until every exported name is documented. Anchored to
-      # the "rule-name: message" prefix golangci-lint reports (not a bare substring
-      # match): "exported" alone would also swallow the unrelated unexported-return and
-      # unexported-naming rules, since "exported" is a substring of "unexported".
-      - linters: [revive]
-        text: "^(exported|package-comments):"
 
 formatters:
   enable:

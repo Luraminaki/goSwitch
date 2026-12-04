@@ -39,39 +39,39 @@ const (
 // configView adapts a session's live game settings plus the app-wide list of
 // available patterns into the shape the existing templates expect at .Config.
 type configView struct {
-	Dim                     int
-	Cheat                   bool
-	ToggleSequence          []bool
-	AvailableToggleSequence []int
+	Dim                     int    // board size, the size field's value
+	Cheat                   bool   // whether the cheat box is ticked
+	ToggleSequence          []bool // per available pattern, whether its box is ticked
+	AvailableToggleSequence []int  // the patterns offered as boxes
 }
 
 // pageResponse is the outcome of the request that produced a pageState -- whether it
 // succeeded, and the validation error if not.
 type pageResponse struct {
-	Status string
-	Error  string
+	Status string // statusSuccess or statusError
+	Error  string // the error shown to the player, empty on success
 }
 
 // pageState is everything webui/*.html's templates read. Not every field applies in
 // every state: the game fields stay zero while Waiting or Starting, and the templates
 // gate on those flags.
 type pageState struct {
-	SessionCount int
-	MaxSessions  int
-	Version      string
+	SessionCount int    // live sessions, for the header badge
+	MaxSessions  int    // session capacity, for the header badge
+	Version      string // release number, for the header badge
 
-	Config   configView
-	Board    [][]squareView
-	Solution []int
-	Moves    []int
-	Win      bool
+	Config   configView     // the configuration form's values
+	Board    [][]squareView // the board's rows
+	Solution []int          // the dealt solution, shown when cheating
+	Moves    []int          // the moves in effect, oldest first
+	Win      bool           // whether the board is won
 
 	// Starting marks the page shell sent to a client without a session cookie; it
 	// fetches the real board once the cookie is set (see startVisit).
 	Starting bool
-	Waiting  bool
-	Expired  bool
-	Response pageResponse
+	Waiting  bool         // the client waits for a session slot
+	Expired  bool         // the client's previous session was evicted
+	Response pageResponse // the outcome of the request
 }
 
 // okResponse is the response of a request that succeeded.
@@ -86,7 +86,7 @@ func paramsError(err error) pageResponse {
 
 // baseState is the part of every page that does not depend on a session: the
 // session count and the version.
-func (wx *WebAppX) baseState() pageState {
+func (wx *App) baseState() pageState {
 	return pageState{
 		SessionCount: wx.Sessions.Count(),
 		MaxSessions:  wx.Config.MaxSessions,
@@ -96,7 +96,7 @@ func (wx *WebAppX) baseState() pageState {
 
 // gameState is the page for game, answering the request with resp. The caller holds
 // the game's session lock (see session.Session.With).
-func (wx *WebAppX) gameState(game *session.Game, expired bool, resp pageResponse) pageState {
+func (wx *App) gameState(game *session.Game, expired bool, resp pageResponse) pageState {
 	state := wx.baseState()
 	state.Config = configView{
 		Dim:                     game.Dim,
@@ -118,7 +118,7 @@ func (wx *WebAppX) gameState(game *session.Game, expired bool, resp pageResponse
 // page, answering with apply's response. The lock is released before the caller
 // renders, so a concurrent request for the same session never waits on template
 // execution or the network.
-func (wx *WebAppX) snapshot(sess *session.Session, expired bool, apply func(*session.Game) pageResponse) pageState {
+func (wx *App) snapshot(sess *session.Session, expired bool, apply func(*session.Game) pageResponse) pageState {
 	var state pageState
 	sess.With(func(game *session.Game) {
 		state = wx.gameState(game, expired, apply(game))
@@ -132,7 +132,8 @@ func unchanged(*session.Game) pageResponse {
 	return okResponse()
 }
 
-func (wx *WebAppX) waitState() pageState {
+// waitState is the waiting room page.
+func (wx *App) waitState() pageState {
 	state := wx.baseState()
 	state.Waiting = true
 
@@ -149,7 +150,7 @@ func Healthz(c echo.Context) error {
 // through htmx gets a full reload instead, since the waiting room's SSE hookup lives on
 // <body> itself, which a swap never replaces; an htmx request without a session cookie
 // gets a note that cookies are needed.
-func (wx *WebAppX) render(c echo.Context, state pageState) error {
+func (wx *App) render(c echo.Context, state pageState) error {
 	resp := c.Response()
 	// The same URL answers differently with and without HX-Request.
 	resp.Header().Add(echo.HeaderVary, headerHXRequest)
@@ -188,7 +189,7 @@ func renderTemplate(c echo.Context, name string, state pageState) error {
 }
 
 // Index serves the page for the client's session as it stands.
-func (wx *WebAppX) Index(c echo.Context) error {
+func (wx *App) Index(c echo.Context) error {
 	sess, expired, handled, err := wx.withSession(c)
 	if handled {
 		return err
@@ -204,7 +205,7 @@ func (wx *WebAppX) Index(c echo.Context) error {
 }
 
 // Reset deals the session a new board with the settings from the request's form.
-func (wx *WebAppX) Reset(c echo.Context) error {
+func (wx *App) Reset(c echo.Context) error {
 	sess, expired, handled, err := wx.withSession(c)
 	if handled {
 		return err
@@ -229,7 +230,7 @@ func (wx *WebAppX) Reset(c echo.Context) error {
 }
 
 // RevertMove undoes the session's most recent move still in effect.
-func (wx *WebAppX) RevertMove(c echo.Context) error {
+func (wx *App) RevertMove(c echo.Context) error {
 	sess, expired, handled, err := wx.withSession(c)
 	if handled {
 		return err
@@ -248,7 +249,7 @@ func (wx *WebAppX) RevertMove(c echo.Context) error {
 }
 
 // Switch switches the square the request's query string names.
-func (wx *WebAppX) Switch(c echo.Context) error {
+func (wx *App) Switch(c echo.Context) error {
 	sess, expired, handled, err := wx.withSession(c)
 	if handled {
 		return err
@@ -276,7 +277,7 @@ func (wx *WebAppX) Switch(c echo.Context) error {
 
 // rejectParams logs a request field error and answers with the unchanged game and the
 // error.
-func (wx *WebAppX) rejectParams(c echo.Context, sess *session.Session, expired bool, err error) error {
+func (wx *App) rejectParams(c echo.Context, sess *session.Session, expired bool, err error) error {
 	slog.Warn(paramsErrorPrefix+err.Error(), logging.FuncAttrKey, logging.Caller())
 	return wx.render(c, wx.snapshot(sess, expired, func(*session.Game) pageResponse { return paramsError(err) }))
 }

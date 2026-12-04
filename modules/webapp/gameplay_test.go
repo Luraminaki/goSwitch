@@ -17,6 +17,7 @@ const (
 	historyMove8 = `id="trivia-history" disabled>[8]</textarea>`
 )
 
+// TestFullGamePlayFlow plays join, switch, reset and an empty undo through HTTP.
 func TestFullGamePlayFlow(t *testing.T) {
 	app := newTestApp(t, nil)
 	client := newClient(t)
@@ -83,6 +84,7 @@ func TestSwitchOutOfBoundsLeavesGameUnchanged(t *testing.T) {
 	}
 }
 
+// TestPerSessionIsolation checks two clients' moves never reach each other's game.
 func TestPerSessionIsolation(t *testing.T) {
 	app := newTestApp(t, nil)
 	clientA := newClient(t)

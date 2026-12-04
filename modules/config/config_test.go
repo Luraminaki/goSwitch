@@ -12,6 +12,7 @@ import (
 	grid "goSwitch/modules/grid"
 )
 
+// TestDefaultNeighborhood checks the default neighborhood keeps the enabled patterns.
 func TestDefaultNeighborhood(t *testing.T) {
 	config := &Config{
 		ToggleSequence:          []bool{true, false, true},
@@ -59,6 +60,7 @@ func validConfig() Config {
 	}
 }
 
+// TestValidateConfigAccepts checks valid values, boundaries included, pass validation.
 func TestValidateConfigAccepts(t *testing.T) {
 	tests := []struct {
 		name   string
@@ -199,6 +201,8 @@ func TestLoadRejectsUnknownKey(t *testing.T) {
 	}
 }
 
+// TestLoadTrustProxyHeadersOverride checks GOSWITCH_TRUST_PROXY_HEADERS replaces the file's
+// value and is validated.
 func TestLoadTrustProxyHeadersOverride(t *testing.T) {
 	path := writeConfigFile(t, marshalConfig(t, validConfig()))
 
@@ -214,6 +218,8 @@ func TestLoadTrustProxyHeadersOverride(t *testing.T) {
 	}
 }
 
+// TestLoadLogLevelOverride checks GOSWITCH_LOG_LEVEL replaces the file's value and is
+// validated.
 func TestLoadLogLevelOverride(t *testing.T) {
 	path := writeConfigFile(t, marshalConfig(t, validConfig()))
 

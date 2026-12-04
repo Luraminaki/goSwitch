@@ -31,8 +31,10 @@ const (
 	MaxDim = 5
 )
 
+// Grid is one game's board: its squares, the patterns a switch flips, the solution
+// it was dealt with and the moves played since. It is not safe for concurrent use.
 type Grid struct {
-	Dim          int
+	Dim          int // the board's side, in squares
 	neighborhood []int
 	grid         []int
 	solution     []int
@@ -131,6 +133,7 @@ func (g *Grid) coordFlatToCart(pos int) (int, int) {
 	return pos % g.Dim, pos / g.Dim
 }
 
+// checkOOB reports whether (x, y) lies on the board.
 func (g *Grid) checkOOB(x, y int) bool {
 	return (0 <= x && x < g.Dim) && (0 <= y && y < g.Dim)
 }
@@ -219,6 +222,7 @@ func (g *Grid) PopLastMove() (pos int, ok bool) {
 	return pos, true
 }
 
+// CheckWin reports whether the board is won: every square in the same state.
 func (g *Grid) CheckWin() bool {
 	sum := 0
 	for _, val := range g.grid {

@@ -61,6 +61,7 @@ type prettyHandler struct {
 	groupPrefix string
 }
 
+// newPrettyHandler returns a handler writing lines tagged name to w, from level up.
 func newPrettyHandler(w io.Writer, name string, level slog.Level) *prettyHandler {
 	return &prettyHandler{
 		mu:    &sync.Mutex{},
@@ -71,6 +72,7 @@ func newPrettyHandler(w io.Writer, name string, level slog.Level) *prettyHandler
 	}
 }
 
+// Enabled reports whether h writes records at level.
 func (h *prettyHandler) Enabled(_ context.Context, level slog.Level) bool {
 	return level >= h.level
 }
@@ -84,6 +86,7 @@ func qualifyKey(prefix, key string) string {
 	return prefix + "." + key
 }
 
+// formatAttr renders a as "key=value".
 func formatAttr(a slog.Attr) string {
 	return a.Key + "=" + a.Value.String()
 }
@@ -129,6 +132,7 @@ func (h *prettyHandler) Handle(_ context.Context, r slog.Record) error {
 	return err
 }
 
+// WithAttrs returns a copy of h that adds as, group-qualified now, to every line.
 func (h *prettyHandler) WithAttrs(as []slog.Attr) slog.Handler {
 	if len(as) == 0 {
 		return h
@@ -144,6 +148,7 @@ func (h *prettyHandler) WithAttrs(as []slog.Attr) slog.Handler {
 	return &next
 }
 
+// WithGroup returns a copy of h that qualifies later call-site attribute keys with name.
 func (h *prettyHandler) WithGroup(name string) slog.Handler {
 	if name == "" {
 		return h

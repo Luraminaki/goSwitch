@@ -14,12 +14,21 @@ import (
 	logging "goSwitch/modules/logging"
 )
 
+// Config is goSwitch's configuration: config.json after the environment overrides.
+// Load returns it validated; see README for what each key controls.
 type Config struct {
-	Port                    string `json:"Port"`
-	Cheat                   bool   `json:"Cheat"`
-	Dim                     int    `json:"Dim"`
-	ToggleSequence          []bool `json:"ToggleSequence"`
-	AvailableToggleSequence []int  `json:"AvailableToggleSequence"`
+	// Port is the TCP port to listen on; overridden by PORT.
+	Port string `json:"Port"`
+	// Cheat shows the dealt solution on new sessions' pages.
+	Cheat bool `json:"Cheat"`
+	// Dim is new sessions' board size, in [grid.MinDim, grid.MaxDim].
+	Dim int `json:"Dim"`
+	// ToggleSequence holds, per AvailableToggleSequence entry, whether new sessions use
+	// that pattern.
+	ToggleSequence []bool `json:"ToggleSequence"`
+	// AvailableToggleSequence lists the patterns players can pick (grid.SupportedPatterns
+	// values).
+	AvailableToggleSequence []int `json:"AvailableToggleSequence"`
 
 	// MaxSessions caps the number of concurrent per-client sessions.
 	MaxSessions int `json:"MaxSessions"`

@@ -145,6 +145,7 @@ func TestNewGridNeverHangsOnDegenerateNeighborhood(t *testing.T) {
 	}
 }
 
+// TestSwitchSelfNeighborhood checks PatternSelf flips only the switched square.
 func TestSwitchSelfNeighborhood(t *testing.T) {
 	g := &Grid{Dim: 3, neighborhood: []int{PatternSelf}, grid: make([]int, 9)}
 
@@ -154,6 +155,7 @@ func TestSwitchSelfNeighborhood(t *testing.T) {
 	assertGrid(t, g, want)
 }
 
+// TestSwitchPlusNeighborhood checks PatternOrthogonal flips the four side neighbors only.
 func TestSwitchPlusNeighborhood(t *testing.T) {
 	g := &Grid{Dim: 3, neighborhood: []int{PatternOrthogonal}, grid: make([]int, 9)}
 
@@ -163,6 +165,7 @@ func TestSwitchPlusNeighborhood(t *testing.T) {
 	assertGrid(t, g, want)
 }
 
+// TestSwitchDiagonalNeighborhood checks PatternDiagonal flips the four corner neighbors only.
 func TestSwitchDiagonalNeighborhood(t *testing.T) {
 	g := &Grid{Dim: 3, neighborhood: []int{PatternDiagonal}, grid: make([]int, 9)}
 
@@ -172,6 +175,7 @@ func TestSwitchDiagonalNeighborhood(t *testing.T) {
 	assertGrid(t, g, want)
 }
 
+// TestSwitchCombinedNeighborhoods checks every pattern at once flips the whole 3x3 board.
 func TestSwitchCombinedNeighborhoods(t *testing.T) {
 	g := &Grid{Dim: 3, neighborhood: SupportedPatterns, grid: make([]int, 9)}
 
@@ -181,6 +185,7 @@ func TestSwitchCombinedNeighborhoods(t *testing.T) {
 	assertGrid(t, g, want)
 }
 
+// TestSwitchOutOfBoundsIsNoOp checks a position off the board changes nothing.
 func TestSwitchOutOfBoundsIsNoOp(t *testing.T) {
 	for _, pos := range []int{-1, -100, 9, 100} {
 		g := &Grid{Dim: 3, neighborhood: SupportedPatterns, grid: make([]int, 9)}
@@ -191,6 +196,7 @@ func TestSwitchOutOfBoundsIsNoOp(t *testing.T) {
 	}
 }
 
+// TestBoardReturnsDefensiveCopy checks mutating Board's result leaves the grid intact.
 func TestBoardReturnsDefensiveCopy(t *testing.T) {
 	g := &Grid{Dim: 2, grid: []int{1, 0, 0, 1}}
 
@@ -203,6 +209,7 @@ func TestBoardReturnsDefensiveCopy(t *testing.T) {
 	}
 }
 
+// TestSolutionReturnsDefensiveCopy checks mutating Solution's result leaves the grid intact.
 func TestSolutionReturnsDefensiveCopy(t *testing.T) {
 	g := &Grid{solution: []int{1, 2, 3}}
 
@@ -301,6 +308,7 @@ func TestPopLastMove(t *testing.T) {
 	}
 }
 
+// TestCheckWin checks a board is won exactly when all its squares match.
 func TestCheckWin(t *testing.T) {
 	tests := []struct {
 		name string
@@ -362,6 +370,7 @@ func TestSwitchWithDuplicateOrUnknownNeighborhood(t *testing.T) {
 	})
 }
 
+// assertGrid fails the test unless g's squares, row by row, are want.
 func assertGrid(t *testing.T, g *Grid, want []int) {
 	t.Helper()
 
@@ -375,6 +384,7 @@ func assertGrid(t *testing.T, g *Grid, want []int) {
 	}
 }
 
+// BenchmarkNewGrid measures dealing a board, done for every new session and reset.
 func BenchmarkNewGrid(b *testing.B) {
 	for _, bc := range []struct {
 		dim          int
@@ -393,6 +403,7 @@ func BenchmarkNewGrid(b *testing.B) {
 	}
 }
 
+// BenchmarkSwitch measures one switch on the largest board with every pattern.
 func BenchmarkSwitch(b *testing.B) {
 	g := &Grid{Dim: 5, neighborhood: SupportedPatterns, grid: make([]int, 25)}
 	b.ReportAllocs()

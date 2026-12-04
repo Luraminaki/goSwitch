@@ -57,13 +57,12 @@ func debugEnabled() bool {
 	return slog.Default().Enabled(context.Background(), slog.LevelDebug)
 }
 
-// STRUCTS
-
-type WebAppX struct {
-	Config   *config.Config
-	Sessions *session.Manager
-	Server   *echo.Echo
-	Version  string
+// App is the goSwitch web app: its configuration, sessions and Echo server.
+type App struct {
+	Config   *config.Config   // the validated configuration
+	Sessions *session.Manager // the live sessions
+	Server   *echo.Echo       // the HTTP server; routes come from RegisterRoutes
+	Version  string           // the release number pages show
 
 	// LogCloser releases the rotating log file's handle, at shutdown or when a test
 	// removes its log directory.
@@ -79,10 +78,10 @@ type WebAppX struct {
 	waitPollInterval time.Duration
 }
 
-// NewWebApp loads the configuration at configPath and the page templates, sets up
+// New loads the configuration at configPath and the page templates, sets up
 // logging and builds the server, without starting it or registering routes. It
 // returns an error instead of exiting, so the caller decides how to stop.
-func NewWebApp(configPath string) (*WebAppX, error) {
+func New(configPath string) (*App, error) {
 	cfg, err := config.Load(configPath)
 	if err != nil {
 		return nil, fmt.Errorf("loading the config: %w", err)
@@ -101,7 +100,7 @@ func NewWebApp(configPath string) (*WebAppX, error) {
 		FilePath: cfg.LogFilePath, MaxSizeMB: cfg.LogMaxSizeMB, MaxBackups: cfg.LogMaxBackups, Level: level,
 	})
 
-	return &WebAppX{
+	return &App{
 		Config:    &cfg,
 		Sessions:  session.NewManager(&cfg, time.Now),
 		Server:    newServer(&cfg, renderer),
@@ -149,7 +148,7 @@ func newServer(cfg *config.Config, renderer echo.Renderer) *echo.Echo {
 
 // RegisterRoutes binds every game route to its handler, so main and the tests serve
 // the exact same route table.
-func (wx *WebAppX) RegisterRoutes() {
+func (wx *App) RegisterRoutes() {
 	wx.Server.GET("/", wx.Index)
 	wx.Server.POST("/reset", wx.Reset)
 	wx.Server.POST("/switch", wx.Switch)

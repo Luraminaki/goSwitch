@@ -20,6 +20,8 @@ import (
 // waitWatchdog bounds how long a test waits for a /wait stream to end before failing.
 const waitWatchdog = 5 * time.Second
 
+// TestCapacityAndSSEWait checks a waiting client's /wait stream delivers the game once a
+// slot frees up.
 func TestCapacityAndSSEWait(t *testing.T) {
 	app := newTestApp(t, oneSlot)
 	clientB := app.newWaitingClient(t)
@@ -35,6 +37,7 @@ func TestCapacityAndSSEWait(t *testing.T) {
 	mustNotContain(t, "client B after the wait", body, expiredMarker)
 }
 
+// TestWaitWithoutCookieIsBadRequest checks /wait refuses a client without a session cookie.
 func TestWaitWithoutCookieIsBadRequest(t *testing.T) {
 	app := newTestApp(t, nil)
 
@@ -164,6 +167,7 @@ type failingRenderer struct{}
 // errRenderFailed is what failingRenderer returns.
 var errRenderFailed = errors.New("render failed")
 
+// Render always fails.
 func (failingRenderer) Render(io.Writer, string, any, echo.Context) error {
 	return errRenderFailed
 }

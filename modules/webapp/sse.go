@@ -25,7 +25,7 @@ const sseKeepAlive = ": ping\n\n"
 // every waitPollInterval, sending a comment ping each time so proxies and the client
 // see a live stream, and once a slot frees up for this client's ID pushes a single
 // "ready" event containing the rendered game fragment, then closes.
-func (wx *WebAppX) Wait(c echo.Context) error {
+func (wx *App) Wait(c echo.Context) error {
 	id, ok := readSessionCookie(c)
 	if !ok {
 		return c.NoContent(http.StatusBadRequest)
@@ -73,7 +73,7 @@ func (wx *WebAppX) Wait(c echo.Context) error {
 // sendReady pushes sess's rendered game as the "ready" event. The stream's headers are
 // already sent, so failures are only logged: an error returned to Echo would make it
 // try to write an error response into the open stream.
-func (wx *WebAppX) sendReady(c echo.Context, sess *session.Session) {
+func (wx *App) sendReady(c echo.Context, sess *session.Session) {
 	state := wx.snapshot(sess, false, unchanged)
 
 	var buf bytes.Buffer
@@ -90,6 +90,8 @@ func (wx *WebAppX) sendReady(c echo.Context, sess *session.Session) {
 	resp.Flush()
 }
 
+// writeSSEEvent writes one Server-Sent Event named event, one data line per line of
+// data.
 func writeSSEEvent(w io.Writer, event, data string) error {
 	if _, err := fmt.Fprintf(w, "event: %s\n", event); err != nil {
 		return err
