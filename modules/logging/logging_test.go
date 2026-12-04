@@ -64,16 +64,12 @@ func TestParseLevel(t *testing.T) {
 // TestPrettyHandlerFormat regression-checks the line shape the user asked for:
 // "[%(asctime)s] [%(process)s] [%(name)s] [%(levelname)s]: %(funcName)s -- %(message)s".
 //
-// funcName comes from an explicit Caller() call passed as the FuncAttrKey attribute,
-// not from slog.Record.PC: PC's capture depth is calibrated for the exact
-// slog.Info/Warn/etc call shape, and inlining of those tiny wrapper functions has
-// been observed (in this exact toolchain) to throw it off, landing on an internal
-// log/slog frame instead of the real caller -- this is a regression test for that.
+// funcName comes from the program counter slog records with each call.
 func TestPrettyHandlerFormat(t *testing.T) {
 	var buf bytes.Buffer
 	useDefaultHandler(t, newPrettyHandler(&buf, testLoggerName, slog.LevelDebug))
 
-	slog.Info("hello world", FuncAttrKey, Caller())
+	slog.Info("hello world")
 
 	out := buf.String()
 
@@ -90,6 +86,40 @@ func TestPrettyHandlerFormat(t *testing.T) {
 
 	if !strings.Contains(out, "["+strconv.Itoa(os.Getpid())+"]") {
 		t.Errorf("log line %q does not contain the process's own PID", out)
+	}
+}
+
+// logFromHelper logs through the default logger from a small, inlinable function: the
+// line must name it, not a log/slog frame it was inlined into.
+func logFromHelper() {
+	slog.Warn("from a helper")
+}
+
+// TestPrettyHandlerNamesTheRealCaller is a regression test for the function-name
+// lookup: each call shape (package-level slog, a Logger's method, a closure, an
+// inlinable helper) must name the function that logged.
+func TestPrettyHandlerNamesTheRealCaller(t *testing.T) {
+	var buf bytes.Buffer
+	h := newPrettyHandler(&buf, testLoggerName, slog.LevelDebug)
+	useDefaultHandler(t, h)
+
+	slog.New(h).Debug("from a logger")
+	func() { slog.Info("from a closure") }()
+	logFromHelper()
+
+	lines := strings.Split(strings.TrimSuffix(buf.String(), "\n"), "\n")
+	want := []string{
+		"logging.TestPrettyHandlerNamesTheRealCaller -- from a logger",
+		"logging.TestPrettyHandlerNamesTheRealCaller.func1 -- from a closure",
+		"logging.logFromHelper -- from a helper",
+	}
+	if len(lines) != len(want) {
+		t.Fatalf("logged %d lines, want %d: %q", len(lines), len(want), lines)
+	}
+	for i, line := range lines {
+		if !strings.HasSuffix(line, want[i]) {
+			t.Errorf("line %d = %q, want it to end with %q", i, line, want[i])
+		}
 	}
 }
 
@@ -126,7 +156,7 @@ func TestPrettyHandlerWithAttrsBindsAttrs(t *testing.T) {
 	}
 
 	logger := slog.New(bound)
-	logger.Info("hello", FuncAttrKey, "test")
+	logger.Info("hello")
 
 	out := buf.String()
 	if !strings.Contains(out, "k=v") {
@@ -135,7 +165,7 @@ func TestPrettyHandlerWithAttrsBindsAttrs(t *testing.T) {
 
 	// The original handler must be untouched (WithAttrs returns a modified copy).
 	buf.Reset()
-	slog.New(h).Info("hello", FuncAttrKey, "test")
+	slog.New(h).Info("hello")
 	if strings.Contains(buf.String(), "k=v") {
 		t.Errorf("original handler should not have picked up the bound attr, got: %s", buf.String())
 	}
@@ -154,7 +184,7 @@ func TestPrettyHandlerWithGroupQualifiesKeys(t *testing.T) {
 		t.Fatal("WithGroup() with a non-empty name should return a distinct handler")
 	}
 
-	slog.New(grouped).Info("hello", FuncAttrKey, "test", "id", "42")
+	slog.New(grouped).Info("hello", "id", "42")
 
 	out := buf.String()
 	if !strings.Contains(out, "req.id=42") {

@@ -19,25 +19,15 @@ import (
 // (there's only one process-wide logger here, so a fixed name is enough).
 const loggerName = "goSwitch"
 
-// FuncAttrKey is the slog attribute key call sites use to report their own function
-// name, e.g. slog.Info(msg, logging.FuncAttrKey, logging.Caller()). slog.Record.PC is
-// deliberately not used for this: its capture depth is calibrated for the exact
-// slog.Info/Warn/etc call shape, and inlining of those tiny wrapper functions has
-// been observed to throw it off, landing on an internal log/slog frame instead of
-// the real caller.
-const FuncAttrKey = "func"
-
-// Caller returns the calling function's fully-qualified name, for passing as the
-// FuncAttrKey attribute to slog calls, e.g. slog.Info(msg, logging.FuncAttrKey, logging.Caller()).
-func Caller() string {
-	pc := make([]uintptr, 1)
-	n := runtime.Callers(2, pc) // skip [Callers, Caller itself] -> Caller's own caller
-	if n == 0 {
+// callerName names the function that made a log call, from the program counter slog
+// records with it (slog captures it only for enabled records, so a disabled call costs
+// nothing). runtime.CallersFrames resolves inlined frames, so the name is the real
+// caller's, never a log/slog wrapper's.
+func callerName(pc uintptr) string {
+	if pc == 0 {
 		return "?"
 	}
-
-	frames := runtime.CallersFrames(pc[:n])
-	frame, _ := frames.Next()
+	frame, _ := runtime.CallersFrames([]uintptr{pc}).Next()
 	return frame.Function
 }
 
@@ -92,21 +82,15 @@ func formatAttr(a slog.Attr) string {
 }
 
 // Handle writes r as one line: the fixed "funcName -- message" shape, followed by any
-// bound (WithAttrs) or call-site attribute other than FuncAttrKey as "key=value", so
-// no attribute is silently dropped.
+// bound (WithAttrs) or call-site attribute as "key=value", so no attribute is silently
+// dropped.
 func (h *prettyHandler) Handle(_ context.Context, r slog.Record) error {
-	funcName := "?"
-
 	parts := make([]string, 0, len(h.attrs)+r.NumAttrs())
 	for _, a := range h.attrs {
 		parts = append(parts, formatAttr(a))
 	}
 
 	r.Attrs(func(a slog.Attr) bool {
-		if a.Key == FuncAttrKey {
-			funcName = a.Value.String()
-			return true
-		}
 		parts = append(parts, formatAttr(slog.Attr{Key: qualifyKey(h.groupPrefix, a.Key), Value: a.Value}))
 		return true
 	})
@@ -117,7 +101,7 @@ func (h *prettyHandler) Handle(_ context.Context, r slog.Record) error {
 		h.pid,
 		h.name,
 		r.Level.String(),
-		funcName,
+		callerName(r.PC),
 		r.Message,
 	)
 	if len(parts) > 0 {

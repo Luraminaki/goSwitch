@@ -12,7 +12,6 @@ import (
 
 	"github.com/labstack/echo/v4"
 
-	logging "goSwitch/modules/logging"
 	session "goSwitch/modules/session"
 )
 
@@ -39,7 +38,7 @@ func (wx *App) Wait(c echo.Context) error {
 
 	if wx.waitingConns.Add(1) > int64(wx.Config.MaxWaitingConnections) {
 		wx.waitingConns.Add(-1)
-		slog.Warn("Wait -- rejected: too many concurrent waiting connections", logging.FuncAttrKey, logging.Caller())
+		slog.Warn("Wait -- rejected: too many concurrent waiting connections")
 		return c.NoContent(http.StatusServiceUnavailable)
 	}
 	defer wx.waitingConns.Add(-1)
@@ -90,14 +89,14 @@ func (wx *App) sendReady(c echo.Context, sess *session.Session) {
 
 	err := renderPooled(c, "game", state, func(page []byte) error {
 		if err := writeSSEEvent(resp, "ready", page); err != nil {
-			slog.Warn(fmt.Sprintf("Wait -- failed writing SSE event (client likely disconnected): %v", err), logging.FuncAttrKey, logging.Caller())
+			slog.Warn(fmt.Sprintf("Wait -- failed writing SSE event (client likely disconnected): %v", err))
 			return nil // logged; only a render failure is left for the caller to report
 		}
 		resp.Flush()
 		return nil
 	})
 	if err != nil {
-		slog.Error(fmt.Sprintf("Wait -- rendering the ready event failed: %v", err), logging.FuncAttrKey, logging.Caller())
+		slog.Error(fmt.Sprintf("Wait -- rendering the ready event failed: %v", err))
 	}
 }
 

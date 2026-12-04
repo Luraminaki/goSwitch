@@ -176,7 +176,7 @@ All server output goes through the standard `log/slog` package with a custom han
 [2006-01-02 15:04:05,000] [pid] [name] [LEVEL]: funcName -- message
 ```
 
-i.e. the Python `logging` module's classic `"[%(asctime)s] [%(process)s] [%(name)s] [%(levelname)s]: %(funcName)s -- %(message)s"`. Lines are written to both stdout and a rotating file at `LogFilePath`, via [lumberjack](https://github.com/natefinch/lumberjack). Once a log file reaches `LogMaxSizeMB`, it's rotated; once more than `LogMaxBackups` rotated files have piled up, the oldest is deleted. The log directory is created automatically if it doesn't exist. Only lines at or above `LogLevel` are emitted.
+i.e. the Python `logging` module's classic `"[%(asctime)s] [%(process)s] [%(name)s] [%(levelname)s]: %(funcName)s -- %(message)s"`. Lines are written to both stdout and a rotating file at `LogFilePath`, via [lumberjack](https://github.com/natefinch/lumberjack). Once a log file reaches `LogMaxSizeMB`, it's rotated; once more than `LogMaxBackups` rotated files have piled up, the oldest is deleted. The log directory is created automatically if it doesn't exist. Only lines at or above `LogLevel` are emitted. `funcName` is the fully-qualified Go function that logged (a closure shows as `….func1`), taken from the program counter `log/slog` records with each call; a call below `LogLevel` costs nothing.
 
 ## DEPLOYING ON RENDER
 

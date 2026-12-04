@@ -17,7 +17,6 @@ import (
 	"syscall"
 	"time"
 
-	logging "goSwitch/modules/logging"
 	webapp "goSwitch/modules/webapp"
 )
 
@@ -87,11 +86,11 @@ func run() error {
 
 	select {
 	case <-ctx.Done():
-		slog.Info("Shutting down...", logging.FuncAttrKey, logging.Caller())
+		slog.Info("Shutting down...")
 	case err = <-serveErr:
 		if err != nil {
 			// Logged here too, so the failure reaches the log file operators watch.
-			slog.Error(fmt.Sprintf("server failed to start: %v", err), logging.FuncAttrKey, logging.Caller())
+			slog.Error(fmt.Sprintf("server failed to start: %v", err))
 			err = fmt.Errorf("server failed to start: %w", err)
 		}
 	}
@@ -107,9 +106,9 @@ func shutdown(wx *webapp.App) {
 	defer cancel()
 
 	if err := wx.Server.Shutdown(shutdownCtx); err != nil {
-		slog.Error(fmt.Sprintf("error during shutdown: %v", err), logging.FuncAttrKey, logging.Caller())
+		slog.Error(fmt.Sprintf("error during shutdown: %v", err))
 	}
 	if err := wx.LogCloser.Close(); err != nil {
-		slog.Error(fmt.Sprintf("failed to close log file: %v", err), logging.FuncAttrKey, logging.Caller())
+		slog.Error(fmt.Sprintf("failed to close log file: %v", err))
 	}
 }

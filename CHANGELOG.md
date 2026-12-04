@@ -9,6 +9,10 @@ binary at build time -- it's also shown as a badge in the running app.
 
 ## Unreleased
 
+- **Logging:** the function name in each line comes from the program counter `log/slog`
+  records, instead of a `Caller()` lookup every call site ran even below `LogLevel`: a call
+  below the level went from about 190 ns and 3 allocations to 3 ns and none, a logged line
+  from about 930 ns to 660 ns.
 - **Waiting room:** a wait longer than the session lifetime no longer loses the cookie (the
   first click after joining said "Session Cookie Missing"): each `/wait` stream re-issues the
   cookie and ends after half the lifetime, and the browser reconnects.

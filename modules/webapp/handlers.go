@@ -12,7 +12,6 @@ import (
 	"github.com/labstack/echo/v4"
 
 	grid "goSwitch/modules/grid"
-	logging "goSwitch/modules/logging"
 	session "goSwitch/modules/session"
 )
 
@@ -207,7 +206,7 @@ func (wx *App) Index(c echo.Context) error {
 	// Debug only: the session ID is the key to the session, so it stays out of logs at
 	// production levels.
 	if debugEnabled() {
-		slog.Debug(fmt.Sprintf("Serving session %s", sess.ID), logging.FuncAttrKey, logging.Caller())
+		slog.Debug(fmt.Sprintf("Serving session %s", sess.ID))
 	}
 
 	return wx.render(c, wx.snapshot(sess, expired, unchanged))
@@ -231,8 +230,7 @@ func (wx *App) Reset(c echo.Context) error {
 		game.Cheat = settings.cheat
 		game.Grid = grid.NewGrid(settings.dim, settings.neighborhood)
 		if debugEnabled() {
-			slog.Debug(fmt.Sprintf("Possible solution: %v\nGame Layout:\n%s", game.Grid.Solution(), game.Grid),
-				logging.FuncAttrKey, logging.Caller())
+			slog.Debug(fmt.Sprintf("Possible solution: %v\nGame Layout:\n%s", game.Grid.Solution(), game.Grid))
 		}
 		return okResponse()
 	}))
@@ -248,7 +246,7 @@ func (wx *App) RevertMove(c echo.Context) error {
 	return wx.render(c, wx.snapshot(sess, expired, func(game *session.Game) pageResponse {
 		pos, ok := game.Grid.PopLastMove()
 		if !ok {
-			slog.Info(errNothingToRevert, logging.FuncAttrKey, logging.Caller())
+			slog.Info(errNothingToRevert)
 			return pageResponse{Status: statusError, Error: errNothingToRevert}
 		}
 		game.Grid.Switch(pos)
@@ -273,7 +271,7 @@ func (wx *App) Switch(c echo.Context) error {
 		// Bounds-checked here, not while parsing: they depend on the session's board.
 		board := game.Grid
 		if row < 0 || row >= board.Dim || col < 0 || col >= board.Dim {
-			slog.Warn(errSwitchOutOfBounds.Error(), logging.FuncAttrKey, logging.Caller())
+			slog.Warn(errSwitchOutOfBounds.Error())
 			return paramsError(errSwitchOutOfBounds)
 		}
 		pos := board.Dim*row + col
@@ -287,7 +285,7 @@ func (wx *App) Switch(c echo.Context) error {
 // rejectParams logs a request field error and answers with the unchanged game and the
 // error.
 func (wx *App) rejectParams(c echo.Context, sess *session.Session, expired bool, err error) error {
-	slog.Warn(paramsErrorPrefix+err.Error(), logging.FuncAttrKey, logging.Caller())
+	slog.Warn(paramsErrorPrefix + err.Error())
 	return wx.render(c, wx.snapshot(sess, expired, func(*session.Game) pageResponse { return paramsError(err) }))
 }
 
@@ -297,5 +295,5 @@ func debugMoves(board *grid.Grid) {
 	if !debugEnabled() {
 		return
 	}
-	slog.Debug(fmt.Sprintf("Move History: %v\nGame Layout:\n%s", board.Moves(), board), logging.FuncAttrKey, logging.Caller())
+	slog.Debug(fmt.Sprintf("Move History: %v\nGame Layout:\n%s", board.Moves(), board))
 }

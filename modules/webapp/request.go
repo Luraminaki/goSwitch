@@ -13,7 +13,6 @@ import (
 	"github.com/labstack/echo/v4"
 
 	grid "goSwitch/modules/grid"
-	logging "goSwitch/modules/logging"
 )
 
 // Request fields the game reads: /reset's form and /switch's query string.
@@ -48,7 +47,7 @@ func readSwitchQuery(c echo.Context) (row, col int, err error) {
 // debugReceived logs a request's fields when Debug logging is on.
 func debugReceived(values url.Values) {
 	if debugEnabled() {
-		slog.Debug(fmt.Sprintf("Data received: %v", values), logging.FuncAttrKey, logging.Caller())
+		slog.Debug(fmt.Sprintf("Data received: %v", values))
 	}
 }
 

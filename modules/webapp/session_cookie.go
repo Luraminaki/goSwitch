@@ -11,7 +11,6 @@ import (
 
 	"github.com/labstack/echo/v4"
 
-	logging "goSwitch/modules/logging"
 	session "goSwitch/modules/session"
 )
 
@@ -75,7 +74,7 @@ func (wx *App) withSession(c echo.Context) (sess *session.Session, expired bool,
 	sess, ok, expired := wx.Sessions.Claim(id)
 	if !ok {
 		wx.setSessionCookie(c, id, wx.sessionTTL)
-		slog.Info("Client waiting for a session slot", logging.FuncAttrKey, logging.Caller())
+		slog.Info("Client waiting for a session slot")
 		return nil, false, true, wx.render(c, wx.waitState())
 	}
 
