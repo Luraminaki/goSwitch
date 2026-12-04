@@ -247,7 +247,7 @@ func TestWaitStreamEndsAfterItsLimit(t *testing.T) {
 
 	stream := app.openWait(t, client)
 
-	ended := make(chan string)
+	ended := make(chan string, 1) // buffered: the reader never blocks if the watchdog fired first
 	go func() {
 		rest, _ := io.ReadAll(stream.body)
 		ended <- string(rest)
