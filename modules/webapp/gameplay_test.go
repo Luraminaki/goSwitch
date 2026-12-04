@@ -35,7 +35,7 @@ func TestFullGamePlayFlow(t *testing.T) {
 	}
 	mustContain(t, "POST /switch", res.body, historyMove0)
 
-	form := url.Values{"dim": {"4"}, "neighborhood": {"0", "4"}, "cheat": {"1"}}
+	form := url.Values{fieldDim: {"4"}, fieldNeighborhood: {"0", "4"}, fieldCheat: {"1"}}
 	res = app.post(t, client, "/reset", form)
 	if res.status != http.StatusOK {
 		t.Fatalf("POST /reset = %d, want 200", res.status)
@@ -129,7 +129,7 @@ func TestResetErrorIsEscaped(t *testing.T) {
 	client := newClient(t)
 	app.joinGame(t, client)
 
-	res := app.post(t, client, "/reset", url.Values{"dim": {"<script>alert(1)</script>"}})
+	res := app.post(t, client, "/reset", url.Values{fieldDim: {"<script>alert(1)</script>"}})
 
 	mustNotContain(t, "POST /reset", res.body, "<script>alert(1)</script>")
 	mustContain(t, "POST /reset", res.body, "&lt;script&gt;")
@@ -147,9 +147,9 @@ func TestResetRejectsBadParams(t *testing.T) {
 		form url.Values
 		want string
 	}{
-		{"unsupported neighborhood", url.Values{"dim": {"4"}, "neighborhood": {"5"}}, "&#39;neighborhood&#39; value 5 is not a supported pattern"},
-		{"missing neighborhood", url.Values{"dim": {"4"}}, "&#39;neighborhood&#39; key missing"},
-		{"non-numeric cheat", url.Values{"dim": {"4"}, "neighborhood": {"0"}, "cheat": {"yes"}}, `parsing &#34;yes&#34;: invalid syntax`},
+		{"unsupported neighborhood", url.Values{fieldDim: {"4"}, fieldNeighborhood: {"5"}}, "&#39;neighborhood&#39; value 5 is not a supported pattern"},
+		{"missing neighborhood", url.Values{fieldDim: {"4"}}, "&#39;neighborhood&#39; key missing"},
+		{"non-numeric cheat", url.Values{fieldDim: {"4"}, fieldNeighborhood: {"0"}, fieldCheat: {"yes"}}, `parsing &#34;yes&#34;: invalid syntax`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			res := app.post(t, client, "/reset", tc.form)
@@ -183,7 +183,7 @@ func TestResetRejectsDegenerateBoard(t *testing.T) {
 	client := newClient(t)
 	app.joinGame(t, client)
 
-	res := app.post(t, client, "/reset", url.Values{"dim": {"2"}, "neighborhood": {"0", "4", "8"}})
+	res := app.post(t, client, "/reset", url.Values{fieldDim: {"2"}, fieldNeighborhood: {"0", "4", "8"}})
 
 	mustContain(t, "POST /reset", res.body, "pattern [0 4 8] on a 2x2 board flips every square at once")
 	mustContain(t, "POST /reset", res.body, `id="config-size" value="3"`)

@@ -110,7 +110,7 @@ func TestOversizedBodyIsRefused(t *testing.T) {
 	const overLimit = 1<<20 + 1 // one byte past BodyLimit("1M")
 	app := newTestApp(t, nil)
 
-	form := url.Values{"dim": {strings.Repeat("9", overLimit)}}
+	form := url.Values{fieldDim: {strings.Repeat("9", overLimit)}}
 	rec := httptest.NewRecorder()
 	app.wx.Server.ServeHTTP(rec, newRequest(t, http.MethodPost, "/reset", form))
 
