@@ -8,7 +8,6 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"strings"
 	"time"
 
 	"github.com/labstack/echo/v4"
@@ -87,28 +86,28 @@ func (wx *App) Wait(c echo.Context) error {
 // try to write an error response into the open stream.
 func (wx *App) sendReady(c echo.Context, sess *session.Session) {
 	state := wx.snapshot(sess, false, unchanged)
-
-	var buf bytes.Buffer
-	if err := c.Echo().Renderer.Render(&buf, "game", state, c); err != nil {
-		slog.Error(fmt.Sprintf("Wait -- rendering the ready event failed: %v", err), logging.FuncAttrKey, logging.Caller())
-		return
-	}
-
 	resp := c.Response()
-	if err := writeSSEEvent(resp, "ready", buf.String()); err != nil {
-		slog.Warn(fmt.Sprintf("Wait -- failed writing SSE event (client likely disconnected): %v", err), logging.FuncAttrKey, logging.Caller())
-		return
+
+	err := renderPooled(c, "game", state, func(page []byte) error {
+		if err := writeSSEEvent(resp, "ready", page); err != nil {
+			slog.Warn(fmt.Sprintf("Wait -- failed writing SSE event (client likely disconnected): %v", err), logging.FuncAttrKey, logging.Caller())
+			return nil // logged; only a render failure is left for the caller to report
+		}
+		resp.Flush()
+		return nil
+	})
+	if err != nil {
+		slog.Error(fmt.Sprintf("Wait -- rendering the ready event failed: %v", err), logging.FuncAttrKey, logging.Caller())
 	}
-	resp.Flush()
 }
 
 // writeSSEEvent writes one Server-Sent Event named event, one data line per line of
 // data.
-func writeSSEEvent(w io.Writer, event, data string) error {
+func writeSSEEvent(w io.Writer, event string, data []byte) error {
 	if _, err := fmt.Fprintf(w, "event: %s\n", event); err != nil {
 		return err
 	}
-	for _, line := range strings.Split(data, "\n") {
+	for _, line := range bytes.Split(data, []byte("\n")) {
 		if _, err := fmt.Fprintf(w, "data: %s\n", line); err != nil {
 			return err
 		}

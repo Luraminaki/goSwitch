@@ -175,9 +175,18 @@ func (wx *App) render(c echo.Context, state pageState) error {
 // which a fresh buffer only reaches after several regrowths, on every request.
 var pageBuffers = sync.Pool{New: func() any { return new(bytes.Buffer) }}
 
-// renderTemplate renders the template name with state into a pooled buffer and sends
-// it as a 200 HTML response: what c.Render does, without a new buffer per request.
+// renderTemplate renders the template name with state and sends it as a 200 HTML
+// response: what c.Render does, without a new buffer per request.
 func renderTemplate(c echo.Context, name string, state pageState) error {
+	return renderPooled(c, name, state, func(page []byte) error {
+		return c.HTMLBlob(http.StatusOK, page)
+	})
+}
+
+// renderPooled renders the template name with state into a pooled buffer and hands the
+// bytes to send, which must not keep them past its return. It returns the render's
+// error, or else send's.
+func renderPooled(c echo.Context, name string, state pageState, send func(page []byte) error) error {
 	buf := pageBuffers.Get().(*bytes.Buffer) // New is the only source of pool values
 	defer pageBuffers.Put(buf)
 
@@ -185,7 +194,7 @@ func renderTemplate(c echo.Context, name string, state pageState) error {
 	if err := c.Echo().Renderer.Render(buf, name, state, c); err != nil {
 		return err
 	}
-	return c.HTMLBlob(http.StatusOK, buf.Bytes())
+	return send(buf.Bytes())
 }
 
 // Index serves the page for the client's session as it stands.
