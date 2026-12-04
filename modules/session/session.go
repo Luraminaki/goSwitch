@@ -163,8 +163,8 @@ func (m *Manager) Count() int {
 }
 
 // SessionMaxAge returns how long sess has left before its TTL (counted from creation)
-// expires, floored at zero: the session cookie's MaxAge, so the cookie never outlives
-// the session.
+// expires, floored at zero. The session cookie's MaxAge is this plus a grace period, so
+// the request after the session expires still names it and can be told so.
 func (m *Manager) SessionMaxAge(sess *Session) time.Duration {
 	remaining := m.ttl - m.now().Sub(sess.createdAt)
 	if remaining < 0 {

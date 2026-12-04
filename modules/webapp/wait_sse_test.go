@@ -205,8 +205,28 @@ func TestWaitStreamReissuesTheCookie(t *testing.T) {
 	if len(cookies) != 1 || cookies[0].Name != sessionCookieName {
 		t.Fatalf("/wait Set-Cookie = %v, want one session cookie", cookies)
 	}
-	if cookies[0].MaxAge != 1800 {
-		t.Fatalf("/wait cookie MaxAge = %d, want 1800 (the full TTL)", cookies[0].MaxAge)
+	if cookies[0].MaxAge != 2100 {
+		t.Fatalf("/wait cookie MaxAge = %d, want 2100 (the full TTL plus the grace)", cookies[0].MaxAge)
+	}
+}
+
+// playedAfterJoining is how long a client plays after joining through /wait, so its
+// cookie's MaxAge shows the new session's remaining TTL rather than the full one.
+const playedAfterJoining = 100 * time.Second
+
+// TestCookieAfterJoiningThroughWait checks the first page load after a /wait join
+// re-issues the cookie for the new session: its remaining TTL plus the grace period.
+func TestCookieAfterJoiningThroughWait(t *testing.T) {
+	app := newTestApp(t, oneSlot)
+	client := app.newWaitingClient(t)
+	app.clock.Advance(pastIdle) // the slot holder goes idle, so /wait can claim its slot
+	mustContain(t, "GET /wait", app.get(t, client, "/wait").body, readyEvent)
+
+	app.clock.Advance(playedAfterJoining)
+
+	if got := sessionCookieOf(t, app.get(t, client, "/")).MaxAge; got != 2000 {
+		t.Fatalf("cookie MaxAge %v after joining = %d, want 2000 (1700 s of TTL left + 300 s grace)",
+			playedAfterJoining, got)
 	}
 }
 

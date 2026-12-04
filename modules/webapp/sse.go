@@ -40,7 +40,7 @@ func (wx *App) Wait(c echo.Context) error {
 	}
 	defer wx.waitingConns.Add(-1)
 
-	wx.setSessionCookie(c, id, wx.Config.SessionTTLSeconds)
+	wx.setSessionCookie(c, id, wx.sessionTTL)
 	resp := c.Response()
 	resp.Header().Set(echo.HeaderContentType, "text/event-stream")
 	resp.Header().Set(echo.HeaderCacheControl, "no-cache")

@@ -77,6 +77,14 @@ type App struct {
 	// SessionWaitCheckIntervalSeconds in production, shortened by tests.
 	waitPollInterval time.Duration
 
+	// sessionTTL is a session's full lifetime (SessionTTLSeconds): the cookie lifetime
+	// of a client that holds no session yet.
+	sessionTTL time.Duration
+
+	// cookieGrace is how long the session cookie outlives its session: the idle
+	// timeout (SessionIdleTimeoutSeconds), see setSessionCookie.
+	cookieGrace time.Duration
+
 	// waitStreamLimit is how long one /wait stream lasts before Wait ends it: half the
 	// session TTL. The browser's EventSource reconnects at once, and each new stream
 	// re-issues the cookie, so a wait longer than the TTL never outlives the cookie.
@@ -105,14 +113,17 @@ func New(configPath string) (*App, error) {
 		FilePath: cfg.LogFilePath, MaxSizeMB: cfg.LogMaxSizeMB, MaxBackups: cfg.LogMaxBackups, Level: level,
 	})
 
+	sessionTTL := time.Duration(cfg.SessionTTLSeconds) * time.Second
 	return &App{
 		Config:    &cfg,
 		Sessions:  session.NewManager(&cfg, time.Now),
 		Server:    newServer(&cfg, renderer),
 		LogCloser: logCloser,
 
+		sessionTTL:       sessionTTL,
+		cookieGrace:      time.Duration(cfg.SessionIdleTimeoutSeconds) * time.Second,
 		waitPollInterval: time.Duration(cfg.SessionWaitCheckIntervalSeconds) * time.Second,
-		waitStreamLimit:  time.Duration(cfg.SessionTTLSeconds) * time.Second / 2,
+		waitStreamLimit:  sessionTTL / 2,
 	}, nil
 }
 

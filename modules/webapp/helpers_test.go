@@ -29,9 +29,10 @@ const (
 	testVersion = "test"
 	// testMaxSessions is the fixture's session capacity, rendered as "Sessions: n/10".
 	testMaxSessions = 10
-	// testTTLSeconds is the fixture's absolute session lifetime; cookie MaxAge never exceeds it.
+	// testTTLSeconds is the fixture's absolute session lifetime.
 	testTTLSeconds = 1800
-	// testIdleSeconds is the fixture's idle timeout, under the TTL as validateConfig requires.
+	// testIdleSeconds is the fixture's idle timeout, under the TTL as validateConfig
+	// requires; it is also how long the cookie outlives its session.
 	testIdleSeconds = 300
 	// testRateLimit is high enough that no ordinary test is ever throttled.
 	testRateLimit = 1000
@@ -42,6 +43,9 @@ const (
 
 	// pastIdle is longer than testIdleSeconds but shorter than the TTL: idle-expired only.
 	pastIdle = testIdleSeconds*time.Second + time.Second
+	// pastTTL is just past testTTLSeconds: the session has expired, while its cookie's
+	// grace period (testIdleSeconds) still runs.
+	pastTTL = testTTLSeconds*time.Second + time.Second
 )
 
 // testEpoch is the fake clock's start; any fixed instant works, a fixed one keeps runs reproducible.

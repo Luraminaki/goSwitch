@@ -148,9 +148,10 @@ Each client gets its own isolated grid, tracked via a cookie, capped at `MaxSess
 A slot is only taken by a request that sends the cookie back. A first visit (or a cookie that
 isn't one the server could have issued) gets a fresh cookie and a page shell whose htmx request
 then fetches the board -- invisible in a browser, while crawlers, health checks and other clients
-that never return the cookie never take a slot. The cookie's `Max-Age` follows the session's
-remaining lifetime, and a session past `SessionTTLSeconds` is replaced on the player's next
-request.
+that never return the cookie never take a slot. The cookie's `Max-Age` is the session's
+remaining lifetime plus a grace period of `SessionIdleTimeoutSeconds`: a session past
+`SessionTTLSeconds` is replaced on the player's next request, which still carries the cookie and
+so gets the expiry notice described below.
 
 Purging is lazy: nothing is evicted while there's a free slot. Only when a new client shows up and every slot is taken does the server look for something to reclaim, in order:
 
@@ -160,7 +161,7 @@ Purging is lazy: nothing is evicted while there's a free slot. Only when a new c
 
 A waiting client isn't polling: it opens a single [Server-Sent Events](https://developer.mozilla.org/en-US/docs/Web/API/Server-sent_events) connection (via the vendored [htmx-ext-sse](https://github.com/bigskysoftware/htmx-extensions/tree/main/src/sse) extension, no hand-written JS) and is pushed straight into a live game the moment a slot frees up.
 
-If a client comes back with a cookie for a session that's since been purged (evicted under capacity pressure while they were away), they're handed a fresh game along with a small on-screen notice explaining what happened, instead of a silently reset board.
+If a client comes back with a cookie for a session that's since been purged (past its `SessionTTLSeconds`, or evicted under capacity pressure while they were away), they're handed a fresh game along with a small on-screen notice explaining what happened, instead of a silently reset board.
 
 ## LOGGING
 

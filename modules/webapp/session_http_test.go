@@ -48,8 +48,8 @@ func TestSessionCookieAttributes(t *testing.T) {
 	if cookie.Value == "" {
 		t.Error("session cookie value should not be empty")
 	}
-	if cookie.MaxAge != testTTLSeconds {
-		t.Errorf("session cookie MaxAge = %d, want %d (a fresh session's full TTL)", cookie.MaxAge, testTTLSeconds)
+	if cookie.MaxAge != 2100 {
+		t.Errorf("session cookie MaxAge = %d, want 2100 (the full TTL plus the idle-timeout grace)", cookie.MaxAge)
 	}
 }
 
@@ -145,18 +145,43 @@ func TestCookieMaxAge(t *testing.T) {
 	}
 }
 
-// TestCookieMaxAgeNeverZero is a regression test: with under a second of TTL left the
-// cookie used to get MaxAge 0, which drops Max-Age and makes a browser-session cookie.
-func TestCookieMaxAgeNeverZero(t *testing.T) {
+// TestCookieMaxAgeRoundsUp checks a fraction of a second left still counts as a whole
+// one: with 0.5 s of TTL left, the cookie lasts 1 s plus the grace period.
+func TestCookieMaxAgeRoundsUp(t *testing.T) {
 	app := newTestApp(t, nil)
 	client := newClient(t)
 	app.joinGame(t, client)
 
 	app.clock.Advance(testTTLSeconds*time.Second - 500*time.Millisecond)
 
-	if got := sessionCookieOf(t, app.joinGame(t, client)).MaxAge; got != 1 {
-		t.Fatalf("session cookie MaxAge with 0.5 s of TTL left = %d, want 1", got)
+	if got := sessionCookieOf(t, app.joinGame(t, client)).MaxAge; got != 301 {
+		t.Fatalf("session cookie MaxAge with 0.5 s of TTL left = %d, want 301", got)
 	}
+}
+
+// TestCookieOutlivesExpiredSession is a regression test: the cookie's MaxAge was the
+// session's remaining TTL, so a browser dropped it the moment the session expired and
+// the next click got the "Session Cookie Missing" note instead of the expiry notice.
+// The cookie now outlives the session by the idle timeout.
+func TestCookieOutlivesExpiredSession(t *testing.T) {
+	app := newTestApp(t, nil)
+	cookie := sessionCookieOf(t, app.joinGame(t, newClient(t)))
+	if cookie.MaxAge != 2100 {
+		t.Fatalf("a fresh session's cookie MaxAge = %d, want 2100 (TTL 1800 + grace 300)", cookie.MaxAge)
+	}
+
+	app.clock.Advance(pastTTL)
+
+	req := newRequest(t, http.MethodPost, app.srv.URL+"/switch?row=0&col=0", nil)
+	req.Header.Set(headerHXRequest, "true")
+	// The browser sends the cookie only while its MaxAge has not run out.
+	if time.Duration(cookie.MaxAge)*time.Second > pastTTL {
+		req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: cookie.Value}) //nolint:gosec // a request cookie: Secure/HttpOnly/SameSite only exist on responses
+	}
+	res := mustDo(t, http.DefaultClient, req)
+
+	mustContain(t, "htmx POST after the TTL", res.body, expiredMarker)
+	mustNotContain(t, "htmx POST after the TTL", res.body, cookieMissingMarker)
 }
 
 // TestHTMXWaitingClientGetsFullReload is a regression test: an htmx request landing in

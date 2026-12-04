@@ -15,6 +15,7 @@ import (
 	session "goSwitch/modules/session"
 )
 
+// sessionCookieName names the cookie that carries a client's session ID.
 const sessionCookieName = "goswitch_sid"
 
 // readSessionCookie returns the session ID from the client's goswitch_sid cookie, if
@@ -28,8 +29,11 @@ func readSessionCookie(c echo.Context) (id string, ok bool) {
 	return cookie.Value, true
 }
 
-// setSessionCookie (re)writes the session cookie for id with the given MaxAge.
-func (wx *App) setSessionCookie(c echo.Context, id string, maxAge int) {
+// setSessionCookie (re)writes the session cookie for id, whose session has remaining
+// left to live. The cookie outlives the session by cookieGrace, so the request after
+// the session expires still carries the stale ID and Claim answers it with the
+// expiry notice, instead of the client looking like one that never had a cookie.
+func (wx *App) setSessionCookie(c echo.Context, id string, remaining time.Duration) {
 	// c.Scheme() trusts X-Forwarded-Proto, which a direct client could forge, so it is
 	// only used behind a trusted proxy; otherwise only TLS in this process counts.
 	secure := c.Request().TLS != nil
@@ -41,18 +45,18 @@ func (wx *App) setSessionCookie(c echo.Context, id string, maxAge int) {
 		Name:     sessionCookieName,
 		Value:    id,
 		Path:     "/",
-		MaxAge:   maxAge,
+		MaxAge:   cookieMaxAge(remaining + wx.cookieGrace),
 		Secure:   secure,
 		HttpOnly: true,
 		SameSite: http.SameSiteLaxMode,
 	})
 }
 
-// cookieMaxAge converts a session's remaining lifetime into a cookie MaxAge, rounded up
-// and never below 1: a MaxAge of 0 would drop the Max-Age attribute altogether and turn
-// the cookie into a browser-session cookie that outlives the server-side session.
-func cookieMaxAge(remaining time.Duration) int {
-	return max(1, int(math.Ceil(remaining.Seconds())))
+// cookieMaxAge converts the cookie's lifetime into a MaxAge, rounded up and never below
+// 1: a MaxAge of 0 would drop the Max-Age attribute altogether and turn the cookie into
+// a browser-session cookie with no bound at all.
+func cookieMaxAge(lifetime time.Duration) int {
+	return max(1, int(math.Ceil(lifetime.Seconds())))
 }
 
 // withSession resolves the session for c and answers the two outcomes every handler
@@ -60,7 +64,8 @@ func cookieMaxAge(remaining time.Duration) int {
 // wait (the waiting room). Then handled is true and the caller returns err as is;
 // otherwise sess is the client's session. A waiting client's cookie is rewritten too,
 // so its /wait stream later claims the same ID. expired reports that the ID's previous
-// session was evicted, which the page tells the player.
+// session was evicted, which the page tells the player. The cookie follows the session's
+// remaining TTL plus the grace period of setSessionCookie.
 func (wx *App) withSession(c echo.Context) (sess *session.Session, expired bool, handled bool, err error) {
 	id, hasCookie := readSessionCookie(c)
 	if !hasCookie {
@@ -69,14 +74,14 @@ func (wx *App) withSession(c echo.Context) (sess *session.Session, expired bool,
 
 	sess, ok, expired := wx.Sessions.Claim(id)
 	if !ok {
-		wx.setSessionCookie(c, id, wx.Config.SessionTTLSeconds)
+		wx.setSessionCookie(c, id, wx.sessionTTL)
 		slog.Info("Client waiting for a session slot", logging.FuncAttrKey, logging.Caller())
 		return nil, false, true, wx.render(c, wx.waitState())
 	}
 
 	// MaxAge tracks the session's real remaining TTL instead of rolling forward on
-	// every request, so the cookie never outlives the server-side session.
-	wx.setSessionCookie(c, id, cookieMaxAge(wx.Sessions.SessionMaxAge(sess)))
+	// every request, so the cookie expires a fixed grace period after the session.
+	wx.setSessionCookie(c, id, wx.Sessions.SessionMaxAge(sess))
 	return sess, expired, false, nil
 }
 
@@ -86,7 +91,7 @@ func (wx *App) withSession(c echo.Context) (sess *session.Session, expired bool,
 // slot, which crawlers, health checks and other cookieless clients never send.
 func (wx *App) startVisit(c echo.Context) error {
 	id := session.NewID()
-	wx.setSessionCookie(c, id, wx.Config.SessionTTLSeconds)
+	wx.setSessionCookie(c, id, wx.sessionTTL)
 	state := wx.baseState()
 	state.Starting = true
 	return wx.render(c, state)
