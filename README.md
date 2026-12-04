@@ -72,7 +72,7 @@ Everything is driven by [config.json](config.json), read once at startup:
 
 | Key                               | Meaning                                                                                   |
 |-----------------------------------|-------------------------------------------------------------------------------------------|
-| `Port`                            | TCP port the server listens on (`0` lets the OS pick one)                                 |
+| `Port`                            | TCP port the server listens on, as a JSON string (`"10000"`; `"0"` lets the OS pick one) |
 | `Cheat`                           | Default: reveal the winning combination in a new session                                  |
 | `Dim`                             | Default grid size (`N x N`) for a new session, in `[2, 5]` -- the same range the in-game grid-size field accepts |
 | `ToggleSequence`                  | Default pattern selection, parallel to `AvailableToggleSequence`                          |
@@ -135,7 +135,9 @@ the same file works correctly for both local dev and production.
 | `GET`  | `/assets/*`, `/favicon.ico` | Stylesheets (`style.css`, `help.css`), vendored htmx and its SSE extension, icon: every non-template file of `webui/`, embedded in the binary. Each carries a content-hash `ETag` and `Cache-Control: no-cache`, so a browser revalidates and gets `304`; unknown paths get `404` |
 
 Requests sent by htmx (`HX-Request: true`) get the game fragment rather than the whole page,
-or `HX-Refresh: true` when they have to wait, so the browser reloads into the waiting room.
+or `HX-Refresh: true` when they have to wait, so the browser reloads into the waiting room. An
+htmx request without a session cookie gets a short note that the game needs cookies ("Session
+Cookie Missing") instead of the board.
 
 Every response carries `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
 `Referrer-Policy: same-origin` and a same-origin-only `Content-Security-Policy`. `POST`s a
@@ -154,13 +156,15 @@ remaining lifetime plus a grace period of `SessionIdleTimeoutSeconds`: a session
 `SessionTTLSeconds` is replaced on the player's next request, which still carries the cookie and
 so gets the expiry notice described below.
 
-Purging is lazy: nothing is evicted while there's a free slot. Only when a new client shows up and every slot is taken does the server look for something to reclaim, in order:
+Purging other clients' sessions is lazy: nothing is evicted while there's a free slot. Only when a new client shows up and every slot is taken does the server look for something to reclaim, in order:
 
 1. Any session past its `SessionTTLSeconds` (absolute lifetime).
 2. Any session past its `SessionIdleTimeoutSeconds` (inactivity) -- this idle check only ever runs under this capacity pressure, never proactively.
 3. If nothing is reclaimable, the new client waits.
 
 A waiting client isn't polling: it opens a single [Server-Sent Events](https://developer.mozilla.org/en-US/docs/Web/API/Server-sent_events) connection (via the vendored [htmx-ext-sse](https://github.com/bigskysoftware/htmx-extensions/tree/main/src/sse) extension, no hand-written JS) and is pushed straight into a live game the moment a slot frees up.
+Each stream re-issues the session cookie and ends after half of `SessionTTLSeconds`; the browser
+reconnects about a second later, so a wait of any length keeps its cookie.
 
 If a client comes back with a cookie for a session that's since been purged (past its `SessionTTLSeconds`, or evicted under capacity pressure while they were away), they're handed a fresh game along with a small on-screen notice explaining what happened, instead of a silently reset board.
 
@@ -195,7 +199,8 @@ as well as `LogFilePath` on the instance's ephemeral disk.
 go test ./...
 ```
 
-Unit tests live next to each package (`config`, `grid`, `logging`, `session`, `template`); the
+Unit tests live next to each package (`config`, `grid`, `logging`, `session`, `template`), and
+the root `main_test.go` checks that `VERSION` matches the newest release in `CHANGELOG.md`; the
 HTTP tests in `modules/webapp` start the real server (same routes, middleware and embedded
 templates) and drive it over
 HTTP: gameplay, per-client session isolation, cookies, the capacity/waiting room and its SSE

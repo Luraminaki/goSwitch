@@ -10,7 +10,7 @@ binary at build time -- it's also shown as a badge in the running app.
 ## Unreleased
 
 - **Waiting room:** a wait longer than the session lifetime no longer loses the cookie (the
-  first click after joining said "Session cookie missing"): each `/wait` stream re-issues the
+  first click after joining said "Session Cookie Missing"): each `/wait` stream re-issues the
   cookie and ends after half the lifetime, and the browser reconnects.
 - **Waiting room:** `/wait` opens with an SSE `retry: 1000` field, so the browser reconnects
   one second after a stream ends at its limit instead of its default 3 to 5 seconds.
