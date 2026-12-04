@@ -46,6 +46,21 @@ binary at build time -- it's also shown as a badge in the running app.
   memory, and a switch no longer allocates.
 - **How to Play:** clearer wording on how repeated switches leave the history and on the cheat,
   which needs a Reset and shows the solution as dealt.
+- **Deployment:** the page templates and assets are embedded in the binary, so it runs from any
+  directory; only `config.json` (and the `logs/` it writes) stay relative to the working
+  directory. Static files no longer send `Last-Modified` (embedded files carry no date).
+- **Deployment:** the `PORT` environment variable, when set, overrides `config.json`'s `Port`
+  (validated like it); Render sets it, so nothing needs configuring there.
+- **Startup errors:** a configuration that can't be loaded or validated is reported as
+  `goSwitch: loading the config: ...` on stderr with exit code 1, after the code stopped exiting
+  from inside library packages.
+- **Performance:** a game page renders 26-30% faster with 67-77% less memory allocated (the
+  board's per-square strings are precomputed and pages render into pooled buffers); about 25%
+  more requests per second under load.
+- **Code:** `modules/utils` is split into `modules/config` and `modules/logging`; request
+  parsing works on typed values with Go errors; a session's game is only reachable under its
+  lock; every package, type and function carries a doc comment, enforced for exported names
+  by golangci-lint.
 
 ## 0.6.0-alpha
 

@@ -131,7 +131,7 @@ the same file works correctly for both local dev and production.
 | `POST` | `/revert`             | Undo the last move in the history                                                |
 | `GET`  | `/wait`               | Server-Sent Events stream for a waiting client: `: ping` comments, then one `ready` event carrying the game |
 | `GET`  | `/healthz`            | `200 ok`, for uptime checks; touches no session and sets no cookie               |
-| `GET`  | `/assets/*`, `/favicon.ico` | Stylesheets (`style.css`, `help.css`), vendored htmx and its SSE extension, icon |
+| `GET`  | `/assets/*`, `/favicon.ico` | Stylesheets (`style.css`, `help.css`), vendored htmx and its SSE extension, icon (embedded in the binary) |
 
 Requests sent by htmx (`HX-Request: true`) get the game fragment rather than the whole page,
 or `HX-Refresh: true` when they have to wait, so the browser reloads into the waiting room.
@@ -193,15 +193,37 @@ as well as `LogFilePath` on the instance's ephemeral disk.
 go test ./...
 ```
 
-Unit tests live next to each package (`config`, `grid`, `logging`, `session`, `template`); the HTTP tests in
-`modules/webapp` start the real server (same routes, middleware and templates) and drive it over
+Unit tests live next to each package (`config`, `grid`, `logging`, `session`, `template`); the
+HTTP tests in `modules/webapp` start the real server (same routes, middleware and embedded
+templates) and drive it over
 HTTP: gameplay, per-client session isolation, cookies, the capacity/waiting room and its SSE
 stream, rate limiting, security headers and cross-origin refusal, plus regression tests for
 previously fixed bugs. Session time and the `/wait` recheck interval are injected, so nothing
 sleeps and the suite runs in well under a second. CI runs it under the race detector
 (`go test -race ./...`, which needs cgo).
 
+`modules/webapp` also has a benchmark of the work every game request ends with (page state plus
+full page render):
+
+```sh
+go test ./modules/webapp -run '^$' -bench RenderGame
+```
+
 ## DEVELOPMENT
+
+The code is laid out as:
+
+| Path                      | What it holds                                                                 |
+|---------------------------|-------------------------------------------------------------------------------|
+| `main.go`                 | Starts the app, serves until `SIGINT`/`SIGTERM`, shuts down gracefully          |
+| `modules/config`          | Loads `config.json`, applies the environment overrides, validates every key    |
+| `modules/logging`         | The `log/slog` line format and the rotating log file                           |
+| `modules/grid`            | The puzzle board: dealing, switching, win check, supported patterns and sizes  |
+| `modules/session`         | Per-client sessions: capacity, TTL and idle eviction, session IDs              |
+| `modules/template`        | `html/template` behind Echo's renderer interface                               |
+| `modules/webapp`          | Routes, middleware, request parsing, handlers, session cookie, `/wait` stream  |
+| `modules/internal/fakeclock` | A manually advanced clock for the tests                                     |
+| `webui`                   | Page templates and static assets, embedded into the binary (`webui.FS`)        |
 
 CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs on every push/PR: a `gofmt` check,
 `go mod verify`, `go build ./...`, `go vet ./...`, `go test -race ./...`,
