@@ -3,6 +3,7 @@ package config
 import (
 	"bytes"
 	"encoding/json"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -170,7 +171,7 @@ func TestLoadValidFile(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load() on a valid file = %v, want nil", err)
 	}
-	if config.Port != "10000" || config.Dim != 3 || config.MaxSessions != 10 {
+	if config.Port != "10000" || config.Dim != 3 || config.MaxSessions != 10 || config.Level != slog.LevelInfo {
 		t.Errorf("Load() = %+v, unexpected values", config)
 	}
 }
@@ -225,13 +226,15 @@ func TestLoadLogLevelOverride(t *testing.T) {
 
 	t.Setenv(logLevelEnvVar, "debug")
 	config, err := Load(path)
-	if err != nil || config.LogLevel != "debug" {
-		t.Fatalf("Load() with %s=debug = (LogLevel=%q, %v), want (\"debug\", nil)", logLevelEnvVar, config.LogLevel, err)
+	if err != nil || config.LogLevel != "debug" || config.Level != slog.LevelDebug {
+		t.Fatalf("Load() with %s=debug = (LogLevel=%q, Level=%v, %v), want (\"debug\", DEBUG, nil)",
+			logLevelEnvVar, config.LogLevel, config.Level, err)
 	}
 
 	t.Setenv(logLevelEnvVar, "VERBOSE")
-	if _, err := Load(path); err == nil || !strings.Contains(err.Error(), logLevelEnvVar) {
-		t.Fatalf("Load() with %s=VERBOSE = %v, want an error naming the variable", logLevelEnvVar, err)
+	_, err = Load(path)
+	if err == nil || !strings.Contains(err.Error(), logLevelEnvVar) || strings.Contains(err.Error(), "'LogLevel'") {
+		t.Fatalf("Load() with %s=VERBOSE = %v, want an error naming the variable, not the file's key", logLevelEnvVar, err)
 	}
 }
 
@@ -245,11 +248,22 @@ func TestLoadPortOverride(t *testing.T) {
 		t.Fatalf("Load() with %s=12345 = (Port=%q, %v), want (\"12345\", nil)", portEnvVar, config.Port, err)
 	}
 
-	for _, bad := range []string{"", "http", "65536"} {
+	for _, bad := range []string{"http", "65536"} {
 		t.Setenv(portEnvVar, bad)
 		if _, err := Load(path); err == nil || !strings.Contains(err.Error(), portEnvVar+" must") {
 			t.Errorf("Load() with %s=%q = %v, want an error naming the variable", portEnvVar, bad, err)
 		}
+	}
+}
+
+// TestLoadEmptyPortIsUnset is a regression test: an empty PORT (a shell's "PORT=") was
+// refused at startup as an empty port, where it means the variable is unset.
+func TestLoadEmptyPortIsUnset(t *testing.T) {
+	t.Setenv(portEnvVar, "")
+
+	config, err := Load(writeConfigFile(t, marshalConfig(t, validConfig())))
+	if err != nil || config.Port != "10000" {
+		t.Fatalf("Load() with %s=\"\" = (Port=%q, %v), want (\"10000\", nil): the file's Port", portEnvVar, config.Port, err)
 	}
 }
 

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"slices"
 	"strconv"
@@ -54,6 +55,8 @@ type Config struct {
 	// LogLevel is the minimum level logged: DEBUG, INFO, WARN (or WARNING), or ERROR,
 	// case-insensitive. Overridable via the GOSWITCH_LOG_LEVEL environment variable.
 	LogLevel string `json:"LogLevel"`
+	// Level is LogLevel parsed, set by Load once LogLevel is validated.
+	Level slog.Level `json:"-"`
 
 	// RateLimitRequestsPerSecond is the sustained per-client-IP request rate allowed.
 	RateLimitRequestsPerSecond float64 `json:"RateLimitRequestsPerSecond"`
@@ -67,6 +70,10 @@ type Config struct {
 	// (the default) they are ignored, so a direct client cannot spoof them. Overridden
 	// by GOSWITCH_TRUST_PROXY_HEADERS.
 	TrustProxyHeaders bool `json:"TrustProxyHeaders"`
+
+	// envSources maps each key an environment variable overrode to that variable, so a
+	// validation error names what the operator actually set.
+	envSources map[string]string
 }
 
 // trustProxyHeadersEnvVar overrides TrustProxyHeaders per deployment, e.g. on Render,
@@ -108,13 +115,14 @@ func Load(path string) (Config, error) {
 }
 
 // applyEnvOverrides replaces config values with the deployment's environment
-// variables, when set.
+// variables, when set. Port and LogLevel are only assigned, and validated with the
+// rest of the file; TrustProxyHeaders has to be parsed to be assigned. An empty PORT
+// counts as unset, like a shell's "PORT=" meant to clear it.
 func applyEnvOverrides(config *Config) error {
-	if raw, set := os.LookupEnv(portEnvVar); set {
-		if err := checkPort(raw); err != nil {
-			return fmt.Errorf("%s %w", portEnvVar, err)
-		}
+	config.envSources = make(map[string]string)
+	if raw := os.Getenv(portEnvVar); raw != "" {
 		config.Port = raw
+		config.envSources[keyPort] = portEnvVar
 	}
 	if raw, set := os.LookupEnv(trustProxyHeadersEnvVar); set {
 		trust, err := strconv.ParseBool(raw)
@@ -124,12 +132,25 @@ func applyEnvOverrides(config *Config) error {
 		config.TrustProxyHeaders = trust
 	}
 	if raw, set := os.LookupEnv(logLevelEnvVar); set {
-		if _, err := logging.ParseLevel(raw); err != nil {
-			return fmt.Errorf("parsing %s: %w", logLevelEnvVar, err)
-		}
 		config.LogLevel = raw
+		config.envSources[keyLogLevel] = logLevelEnvVar
 	}
 	return nil
+}
+
+// Keys whose value an environment variable can supply, so their errors name the source.
+const (
+	keyPort     = "Port"
+	keyLogLevel = "LogLevel"
+)
+
+// source names where key's value came from, for an error message: the environment
+// variable that overrode it, or the quoted config key.
+func (c *Config) source(key string) string {
+	if envVar, overridden := c.envSources[key]; overridden {
+		return envVar
+	}
+	return "'" + key + "'"
 }
 
 // validateConfig checks every field of config, returning an error that names the first
@@ -148,7 +169,7 @@ func validateConfig(config *Config) error {
 // validatePort checks Port (see checkPort).
 func validatePort(config *Config) error {
 	if err := checkPort(config.Port); err != nil {
-		return fmt.Errorf("'Port' %w", err)
+		return fmt.Errorf("%s %w", config.source(keyPort), err)
 	}
 	return nil
 }
@@ -180,7 +201,7 @@ func validateGame(config *Config) error {
 // validatePatterns checks the available patterns are supported, listed once each.
 func validatePatterns(available []int) error {
 	if len(available) == 0 {
-		return fmt.Errorf("'AvailableToggleSequence' must not be empty")
+		return errors.New("'AvailableToggleSequence' must not be empty")
 	}
 	for i, val := range available {
 		if !slices.Contains(grid.SupportedPatterns, val) {
@@ -203,7 +224,7 @@ func validateDefaultNeighborhood(config *Config) error {
 	}
 	// An empty default neighborhood makes every Switch a no-op: no board is winnable.
 	if !slices.Contains(config.ToggleSequence, true) {
-		return fmt.Errorf("'ToggleSequence' must enable at least one pattern")
+		return errors.New("'ToggleSequence' must enable at least one pattern")
 	}
 	neighborhood := config.DefaultNeighborhood()
 	if grid.Degenerate(config.Dim, neighborhood) {
@@ -237,10 +258,11 @@ func validateSessions(config *Config) error {
 	return nil
 }
 
-// validateLogging checks the log file settings and level.
+// validateLogging checks the log file settings and level, and stores the parsed level
+// in Level.
 func validateLogging(config *Config) error {
 	if config.LogFilePath == "" {
-		return fmt.Errorf("'LogFilePath' must not be empty")
+		return errors.New("'LogFilePath' must not be empty")
 	}
 	if err := atLeastOne("LogMaxSizeMB", config.LogMaxSizeMB); err != nil {
 		return err
@@ -248,9 +270,11 @@ func validateLogging(config *Config) error {
 	if err := atLeastOne("LogMaxBackups", config.LogMaxBackups); err != nil {
 		return err
 	}
-	if _, err := logging.ParseLevel(config.LogLevel); err != nil {
-		return fmt.Errorf("'LogLevel': %w", err)
+	level, err := logging.ParseLevel(config.LogLevel)
+	if err != nil {
+		return fmt.Errorf("%s: %w", config.source(keyLogLevel), err)
 	}
+	config.Level = level
 	return nil
 }
 

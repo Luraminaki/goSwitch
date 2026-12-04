@@ -112,7 +112,8 @@ Three environment variables override the file per deployment, without editing it
 | `GOSWITCH_TRUST_PROXY_HEADERS` | `TrustProxyHeaders` | anything Go's `strconv.ParseBool` reads (`true`, `false`, `1`, `0`...) |
 | `GOSWITCH_LOG_LEVEL`           | `LogLevel`          | the `LogLevel` values above                             |
 
-An invalid value stops startup with an error naming the variable.
+An invalid value stops startup with an error naming the variable. An empty variable counts as
+unset for `PORT` (the file's `Port` applies); for the other two it is an invalid value.
 
 `TrustProxyHeaders` should stay `false` for a bare `go run .`/direct-exposed deployment (the
 default) -- otherwise a direct client could spoof those headers to dodge the per-IP rate limit

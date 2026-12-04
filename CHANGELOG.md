@@ -69,7 +69,9 @@ binary at build time -- it's also shown as a badge in the running app.
   (validated like it); Render sets it, so nothing needs configuring there.
 - **Startup errors:** a configuration that can't be loaded or validated is reported as
   `goSwitch: loading the config: ...` on stderr with exit code 1, after the code stopped exiting
-  from inside library packages.
+  from inside library packages. Every config error names the field actually at fault: the
+  environment variable (`PORT`, `GOSWITCH_LOG_LEVEL`) when it supplied the bad value, the
+  `config.json` key otherwise. An empty `PORT` counts as unset instead of failing startup.
 - **Performance:** a game page renders 26-30% faster with 67-77% less memory allocated (the
   board's per-square strings are precomputed and pages render into pooled buffers); about 25%
   more requests per second under load.

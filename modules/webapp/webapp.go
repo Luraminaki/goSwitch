@@ -91,10 +91,6 @@ func New(configPath string) (*App, error) {
 	if err != nil {
 		return nil, fmt.Errorf("loading the config: %w", err)
 	}
-	level, err := logging.ParseLevel(cfg.LogLevel)
-	if err != nil {
-		return nil, fmt.Errorf("loading the config: %w", err)
-	}
 	renderer, err := template.New(webui.FS, "*"+templateExt)
 	if err != nil {
 		return nil, fmt.Errorf("loading the page templates: %w", err)
@@ -106,7 +102,7 @@ func New(configPath string) (*App, error) {
 
 	// Last: from here on nothing fails, so the log file handle never leaks.
 	logCloser := logging.Setup(logging.Options{
-		FilePath: cfg.LogFilePath, MaxSizeMB: cfg.LogMaxSizeMB, MaxBackups: cfg.LogMaxBackups, Level: level,
+		FilePath: cfg.LogFilePath, MaxSizeMB: cfg.LogMaxSizeMB, MaxBackups: cfg.LogMaxBackups, Level: cfg.Level,
 	})
 
 	sessionTTL := time.Duration(cfg.SessionTTLSeconds) * time.Second
