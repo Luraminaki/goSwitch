@@ -7,7 +7,13 @@ follows [Semantic Versioning](https://semver.org/); the project is still
 The current version lives in [VERSION](VERSION) and is embedded into the
 binary at build time -- it's also shown as a badge in the running app.
 
-## Unreleased
+## 0.7.0-alpha
+
+Security updates (24 reachable vulnerabilities), a second full review and its fixes:
+unwinnable boards refused, game sessions only for clients that return the cookie, security
+headers and cross-origin refusal, the web UI embedded in the binary, `PORT` and
+`GOSWITCH_LOG_LEVEL` honoured, faster pages, and a test suite without sleeps. Existing
+deployments: `config.json` must not carry unknown keys, and it now ships `LogLevel` `INFO`.
 
 - **Rate limit:** static assets and the favicon no longer count towards a client's rate limit:
   a page load fetches them all at once, so a quick reload could exhaust the burst and get `429`.
